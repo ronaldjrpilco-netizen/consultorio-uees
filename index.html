@@ -52,7 +52,7 @@ function contactErrors(){
 }
 
 function canContinue(id){
-  if (id === 'bienvenida') return IV.consent;
+  if (id === 'bienvenida') return IV.consent && IV.consentSens;
   if (id === 'tramite') return !!IV.group;
   if (id === 'tipo') return !!IV.cat;
   if (id.startsWith('q:')){
@@ -191,8 +191,11 @@ function renderInterview(){
         El servicio es gratuito y está dirigido a <b>personas de bajos recursos y grupos de atención prioritaria</b>.
       </div>
       <div class="note" style="margin-bottom:1rem">📖 No necesita saber de leyes. Si ve una palabra <span class="term">subrayada</span>, tóquela y le explicaremos qué significa con palabras sencillas.</div>
+      ${avisoPrivacidad()}
       <label class="chk"><input type="checkbox" id="consent" ${IV.consent ? 'checked' : ''}>
-        <span>Autorizo el uso de mis datos personales únicamente para que el Consultorio Jurídico Gratuito de la UEES revise y atienda mi caso.</span></label>`;
+        <span>He leído el <b>aviso de protección de datos</b> y autorizo que el Consultorio Jurídico Gratuito de la UEES use mis datos personales únicamente para revisar y atender mi caso.</span></label>
+      <label class="chk"><input type="checkbox" id="consent2" ${IV.consentSens ? 'checked' : ''}>
+        <span>Autorizo de forma expresa el uso de <b>datos sensibles</b> que pueda dar (por ejemplo, sobre violencia, salud, mi situación económica o datos de niños, niñas y adolescentes), solo para atender mi caso.</span></label>`;
   }
   else if (id === 'tramite'){
     const opts = GROUP_ORDER.map(k => ({v:k, l:GROUPS[k].name, d:GROUPS[k].desc, badge:`<span class="catbadge" style="background:${GROUPS[k].color}">${GROUPS[k].letter}</span>`}));
@@ -330,6 +333,7 @@ function bindInterview(id){
     go(1);
   });
   document.getElementById('consent')?.addEventListener('change', e => { IV.consent = e.target.checked; refresh(); });
+  document.getElementById('consent2')?.addEventListener('change', e => { IV.consentSens = e.target.checked; refresh(); });
   document.getElementById('retry')?.addEventListener('click', () => { IV.slotErr = ''; IV.slots = null; renderInterview(); });
 
   app.querySelectorAll('.opt').forEach(b => b.addEventListener('click', () => {
@@ -391,6 +395,7 @@ function buildPayload(){
       ciudad: (IV.contact.ciudad || '').trim(), correo: (IV.contact.correo || '').trim(),
     },
     relato: IV.relato.trim(),
+    consentimiento: {version: AVISO_VERSION, aceptado: new Date().toISOString(), datos: true, sensibles: true},
     cita: {fecha: IV.cita.fecha, hora: IV.cita.hora},
   };
 }
@@ -403,19 +408,91 @@ async function submitCase(){
     const {data: r, error} = await sb.rpc('registrar_caso', {p: payload});
     if (error) throw error;
     IV.sending = false;
+    if (!r.ok && r.motivo === 'duplicado'){
+      IV.sendErr = `Ya existe una cita pendiente registrada con la cédula ${payload.contact.cedula}. ` +
+        'Solo se permite una cita por persona. Si necesita cambiarla o cancelarla, comuníquese con el Consultorio' +
+        (CONSULTORIO.telefono ? ` al ${CONSULTORIO.telefono}` : '') + '.';
+      renderInterview(); window.scrollTo(0, 0);
+      return;
+    }
     if (!r.ok){
       IV.slots = null; IV.cita = null;  // se vuelven a consultar los horarios libres
       IV.slotMsg = 'El horario que eligió acaba de ser ocupado por otra persona. Por favor elija otro.';
       IV.cur = 'cita'; renderInterview(); window.scrollTo(0, 0);
       return;
     }
-    IV.done = {...payload, code: r.code, citaTexto: IV.cita.texto};
-    renderConfirmation(); window.scrollTo(0, 0);
+    IV.done = {...payload, code: r.code, citaTexto: IV.cita.texto};    renderConfirmation(); window.scrollTo(0, 0);
   } catch (e) {
     IV.sending = false;
     IV.sendErr = 'No se pudo agendar su cita. Revise su conexión e intente de nuevo.';
     renderInterview();
   }
+}
+
+/* Aviso de protección de datos (Ley Orgánica de Protección de Datos Personales del Ecuador) */
+const AVISO_VERSION = '2026-12';
+function avisoPrivacidad(){
+  const contacto = CONSULTORIO.correo || CONSULTORIO.telefono
+    ? `escribiendo a <b>${esc(CONSULTORIO.correo || '')}</b>${CONSULTORIO.correo && CONSULTORIO.telefono ? ' o llamando al ' : ''}${CONSULTORIO.telefono ? `<b>${esc(CONSULTORIO.telefono)}</b>` : ''}, o`
+    : '';
+  return `<details class="info aviso" style="margin-bottom:1rem"><summary>🔒 Aviso de protección de datos personales (léalo antes de continuar)</summary>
+    <p>De acuerdo con la <b>Ley Orgánica de Protección de Datos Personales</b> del Ecuador, le informamos:</p>
+    <ul>
+      <li><b>Quién es responsable de sus datos:</b> la Universidad Espíritu Santo (UEES), a través de su Consultorio Jurídico Gratuito.</li>
+      <li><b>Qué datos pedimos:</b> sus nombres, cédula, celular, dirección, correo (opcional), las respuestas sobre su caso y su relato.
+        Algunos pueden ser <b>datos sensibles</b>, por ejemplo sobre violencia, salud, su situación económica o datos de niños, niñas y adolescentes.</li>
+      <li><b>Para qué los usamos:</b> solo para revisar si su caso califica para el servicio gratuito, agendar su cita, preparar su atención y
+        comunicarnos con usted. <b>No los vendemos ni los usamos para publicidad.</b></li>
+      <li><b>Quién los ve:</b> únicamente los estudiantes practicantes y los abogados tutores del Consultorio, que deben guardar confidencialidad.
+        Los datos se guardan en un servicio protegido en internet, con acceso solo para el personal autorizado.</li>
+      <li><b>Cuánto tiempo los guardamos:</b> mientras se atiende su caso y el tiempo que exija la normativa aplicable. Después se eliminan.</li>
+      <li><b>Sus derechos:</b> puede pedir <b>ver, corregir, actualizar o eliminar</b> sus datos, oponerse a su uso o retirar esta autorización
+        en cualquier momento, ${contacto} directamente en el Consultorio. Retirar la autorización no afecta lo ya realizado.</li>
+      <li><b>Es voluntario:</b> usted decide si nos da sus datos. Sin ellos no podemos agendar su cita en línea, pero puede acercarse al Consultorio en persona.</li>
+    </ul></details>`;
+}
+
+/* Datos del lugar (solo los que estén completos en CONSULTORIO) */
+function lugarHTML(){
+  const K = CONSULTORIO;
+  return `<b>Lugar:</b> ${esc(K.nombre)}${K.direccion ? `<br><b>Dirección:</b> ${esc(K.direccion)}` : ''}
+    ${K.referencia ? `<br><b>Referencia:</b> ${esc(K.referencia)}` : ''}
+    ${K.telefono ? `<br><b>Teléfono:</b> <a href="tel:${esc(K.telefono.replace(/\s/g, ''))}">${esc(K.telefono)}</a>` : ''}
+    ${K.mapa ? `<br><a href="${esc(K.mapa)}" target="_blank" rel="noopener">📍 Ver en Google Maps</a>` : ''}`;
+}
+const lugarTexto = () => [CONSULTORIO.nombre, CONSULTORIO.direccion, CONSULTORIO.referencia && 'Ref.: ' + CONSULTORIO.referencia].filter(Boolean).join(', ');
+
+/* Recordatorios: calendario del celular y WhatsApp (sin servidores ni costo) */
+function citaUTC(c, horas = 0){
+  const d = new Date(new Date(`${c.cita.fecha}T${c.cita.hora}:00-05:00`).getTime() + horas * 36e5);
+  return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+}
+function descCita(c){
+  return `Código: ${c.code}\nTrámite: ${c.catName}\nTraiga en un sobre manila:\n` +
+    c.docs.flatMap(s => s.items).map(d => '- ' + d).join('\n');
+}
+function linkGoogleCal(c){
+  const q = new URLSearchParams({action: 'TEMPLATE', text: `Cita en el ${CONSULTORIO.nombre}`,
+    dates: `${citaUTC(c)}/${citaUTC(c, 1)}`, details: descCita(c), location: lugarTexto(), ctz: HORARIO.ZONA});
+  return 'https://calendar.google.com/calendar/render?' + q.toString();
+}
+function descargarICS(c){
+  const e = s => String(s).replace(/\\/g, '\\\\').replace(/[,;]/g, m => '\\' + m).replace(/\n/g, '\\n');
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Consultorio Juridico UEES//Citas//ES', 'BEGIN:VEVENT',
+    `UID:${c.code}@consultorio-uees`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')}`,
+    `DTSTART:${citaUTC(c)}`, `DTEND:${citaUTC(c, 1)}`, `SUMMARY:${e('Cita en el ' + CONSULTORIO.nombre)}`,
+    `LOCATION:${e(lugarTexto())}`, `DESCRIPTION:${e(descCita(c))}`,
+    'BEGIN:VALARM', 'TRIGGER:-P1D', 'ACTION:DISPLAY', 'DESCRIPTION:Mañana tiene su cita en el Consultorio', 'END:VALARM',
+    'BEGIN:VALARM', 'TRIGGER:-PT2H', 'ACTION:DISPLAY', 'DESCRIPTION:En 2 horas tiene su cita en el Consultorio', 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([ics], {type: 'text/calendar;charset=utf-8'}));
+  a.download = `cita-${c.code}.ics`; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function linkWhatsApp(c){
+  const t = `*Mi cita en el ${CONSULTORIO.nombre}*\n📅 ${cap(c.citaTexto)}\n📍 ${lugarTexto()}${CONSULTORIO.mapa ? '\n' + CONSULTORIO.mapa : ''}\n\n` + descCita(c);
+  return 'https://wa.me/?text=' + encodeURIComponent(t);
 }
 
 function renderConfirmation(){
@@ -427,8 +504,17 @@ function renderConfirmation(){
       <div class="code-big">${esc(c.code)}</div>
       <div class="note" style="font-size:1rem">
         <b>Cita presencial:</b> ${esc(cap(c.citaTexto))}<br>
-        <b>Lugar:</b> Consultorio Jurídico Gratuito UEES<br>
+        ${lugarHTML()}<br>
         <b>Trámite:</b> ${esc(c.catName)}
+      </div>
+      <div class="recordar noprint">
+        <h3 class="sub-h">🔔 Para no olvidar su cita</h3>
+        <div class="recordar-btns">
+          <a class="btn ghost sm" href="${esc(linkGoogleCal(c))}" target="_blank" rel="noopener">📅 Agregar a Google Calendar</a>
+          <button class="btn ghost sm" id="ics">📅 Agregar al calendario del celular</button>
+          <a class="btn ghost sm wa" href="${esc(linkWhatsApp(c))}" target="_blank" rel="noopener">💬 Enviármelo por WhatsApp</a>
+        </div>
+        <p class="small muted">El calendario le avisará un día antes y dos horas antes. Por WhatsApp puede enviárselo a usted mismo o a un familiar.</p>
       </div>
       ${c.reasons.length ? `<div class="alert" style="margin-top:1rem">Su caso fue marcado como prioritario. Si está en peligro inmediato, llame al ECU 911.</div>` : ''}
       ${c.elegibilidad ? `<div class="warn" style="margin-top:1rem">El Consultorio verificará si su caso califica para el servicio gratuito.</div>` : ''}
@@ -440,6 +526,7 @@ function renderConfirmation(){
         <button class="btn ghost" onclick="window.print()">🖨 Imprimir o guardar PDF</button>
       </div>
     </section>`;
+  document.getElementById('ics').addEventListener('click', () => descargarICS(c));
 }
 
 if (sb) renderInterview(); else app.innerHTML = SIN_CONFIG;

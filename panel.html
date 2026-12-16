@@ -358,6 +358,7 @@ function openCase(id){
             <dt>Dirección</dt><dd>${esc(c.contact.direccion)}${c.contact.ciudad ? ', ' + esc(c.contact.ciudad) : ''}</dd>
             <dt>Correo</dt><dd>${esc(c.contact.correo || '—')}</dd>
             <dt>Registrado</dt><dd>${fmtDateTime(c.createdAt)}</dd>
+            <dt>Protección de datos</dt><dd>${c.consentimiento ? `Autorizó datos y datos sensibles (aviso v.${esc(c.consentimiento.version)}, ${fmtDateTime(c.consentimiento.aceptado)})` : '—'}</dd>
           </dl></section>
         <section><h3>Respuestas del cuestionario</h3>
           <dl class="kv">${c.respuestas.map(x => `<dt>${esc(x.p)}</dt><dd>${esc(x.r)}</dd>`).join('')}</dl></section>

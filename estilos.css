@@ -253,3 +253,15 @@ details.flash{animation:gflash 1.2s ease}
   .blk{font-size:.62rem;padding:.1rem .2rem}
   .tabs{flex-wrap:wrap}
 }
+
+/* Recordatorios en la confirmación */
+.recordar{margin-top:1.25rem;padding:1rem;border:1px solid var(--line);border-radius:12px;background:#fff}
+.recordar .sub-h{margin-top:0}
+.recordar-btns{display:flex;flex-wrap:wrap;gap:.5rem;margin:.5rem 0}
+.recordar-btns .btn{text-decoration:none}
+.recordar-btns .wa{border-color:#25d366;color:#128c4a}
+@media (max-width:600px){.recordar-btns .btn{flex:1 1 100%;justify-content:center;text-align:center}}
+/* Aviso de protección de datos */
+details.aviso ul{margin:.5rem 0 .25rem;padding-left:1.1rem;line-height:1.5}
+details.aviso li{margin:.35rem 0}
+.chk + .chk{margin-top:.6rem}

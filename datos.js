@@ -9,7 +9,18 @@ const HORARIO = {
   HORAS: ['08:00', '09:00', '10:00', '11:00', '13:00', '14:00', '15:00', '16:00'],  // 8–12 y 13–17
   DIAS_HABILES: 15,     // cuántos días hábiles hacia adelante se ofrecen (desde mañana)
 };
-const DIAS_ES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+/* Datos del Consultorio que ve el cliente al confirmar su cita.
+   Complete los que estén vacíos: si un campo queda vacío, simplemente no se muestra. */
+const CONSULTORIO = {
+  nombre:     'Consultorio Jurídico Gratuito UEES',
+  direccion:  '',   // Ej. 'Av. ..., Edificio ..., planta baja'
+  referencia: '',   // Ej. 'Frente a ...'
+  mapa:       '',   // Link de Google Maps (en Google Maps: Compartir > Copiar enlace)
+  telefono:   '',   // Ej. '04 000 0000'
+  whatsapp:   '',   // Solo números con código de país, ej. '593990000000'
+  correo:     '',   // Correo para ejercer derechos de protección de datos
+};
+const DIAS_ES =['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const MESES_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
 /* Fecha y hora de una cita en la zona de Guayaquil, a partir del valor guardado en la base */
