@@ -13,9 +13,9 @@ const HORARIO = {
    Complete los que estén vacíos: si un campo queda vacío, simplemente no se muestra. */
 const CONSULTORIO = {
   nombre:     'Consultorio Jurídico Gratuito UEES',
-  direccion:  '',   // Ej. 'Av. ..., Edificio ..., planta baja'
+  direccion:  'Av. 9 de Octubre 1318, Guayaquil',
   referencia: '',   // Ej. 'Frente a ...'
-  mapa:       '',   // Link de Google Maps (en Google Maps: Compartir > Copiar enlace)
+  mapa:       'https://maps.google.com/?cid=9362664977313542455',
   telefono:   '',   // Ej. '04 000 0000'
   whatsapp:   '',   // Solo números con código de país, ej. '593990000000'
   correo:     '',   // Correo para ejercer derechos de protección de datos
