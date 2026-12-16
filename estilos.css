@@ -265,3 +265,17 @@ details.flash{animation:gflash 1.2s ease}
 details.aviso ul{margin:.5rem 0 .25rem;padding-left:1.1rem;line-height:1.5}
 details.aviso li{margin:.35rem 0}
 .chk + .chk{margin-top:.6rem}
+
+/* Modo estudiante y reagendar */
+.staff-bar{display:flex;gap:.75rem;align-items:center;justify-content:space-between;flex-wrap:wrap;
+  background:#fff7e0;border:1px solid #e9c46a;border-radius:12px;padding:.7rem 1rem;margin:0 auto 1rem;max-width:760px;font-size:.92rem}
+.staff-bar small{color:var(--muted)}
+.staff-bar .btn{text-decoration:none}
+.wa-solid{background:#25d366;border-color:#25d366;color:#fff;text-decoration:none}
+.wa-solid:hover{background:#1ebe5a}
+.panel-head .btn{text-decoration:none;white-space:nowrap}
+.reag-days{display:flex;flex-wrap:wrap;gap:.35rem;margin:.35rem 0 1rem}
+.reag-days button,.reag-hours button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:.35rem .55rem;cursor:pointer;font:inherit;font-size:.85rem}
+.reag-days button.sel,.reag-hours button.sel{background:var(--uees);border-color:var(--uees);color:#fff}
+.reag-hours{display:grid;grid-template-columns:repeat(4,1fr);gap:.35rem;margin:.35rem 0 1rem}
+@media (max-width:600px){.reag-hours{grid-template-columns:repeat(2,1fr)}}

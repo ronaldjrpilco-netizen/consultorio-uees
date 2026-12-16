@@ -20,7 +20,11 @@
 <script src="datos.js"></script>
 <script>
 const app = document.getElementById('app');
-const sb = conectar({auth: {persistSession: false}});
+/* Modo estudiante: abierto desde el portal (index.html?modo=estudiante) para agendar en nombre de un cliente.
+   Usa la sesión ya iniciada en el portal; la base de datos verifica que sea personal autorizado. */
+const STAFF = new URLSearchParams(location.search).get('modo') === 'estudiante';
+const sb = STAFF ? conectar() : conectar({auth: {persistSession: false}});
+let STAFF_EMAIL = '';
 
 /* =========================================================
    Cuestionario del cliente
@@ -192,10 +196,16 @@ function renderInterview(){
       </div>
       <div class="note" style="margin-bottom:1rem">📖 No necesita saber de leyes. Si ve una palabra <span class="term">subrayada</span>, tóquela y le explicaremos qué significa con palabras sencillas.</div>
       ${avisoPrivacidad()}
+      ${STAFF ? `
+      <div class="warn small" style="margin-bottom:.75rem">Lea al cliente el aviso de protección de datos (o resúmalo) y pregúntele si autoriza. Marque solo si el cliente dijo que sí.</div>
+      <label class="chk"><input type="checkbox" id="consent" ${IV.consent ? 'checked' : ''}>
+        <span>El cliente fue informado del <b>aviso de protección de datos</b> y <b>autorizó verbalmente</b> el uso de sus datos personales para revisar y atender su caso.</span></label>
+      <label class="chk"><input type="checkbox" id="consent2" ${IV.consentSens ? 'checked' : ''}>
+        <span>El cliente autorizó de forma expresa el uso de <b>datos sensibles</b> (violencia, salud, situación económica, datos de niños, niñas y adolescentes), solo para atender su caso.</span></label>` : `
       <label class="chk"><input type="checkbox" id="consent" ${IV.consent ? 'checked' : ''}>
         <span>He leído el <b>aviso de protección de datos</b> y autorizo que el Consultorio Jurídico Gratuito de la UEES use mis datos personales únicamente para revisar y atender mi caso.</span></label>
       <label class="chk"><input type="checkbox" id="consent2" ${IV.consentSens ? 'checked' : ''}>
-        <span>Autorizo de forma expresa el uso de <b>datos sensibles</b> que pueda dar (por ejemplo, sobre violencia, salud, mi situación económica o datos de niños, niñas y adolescentes), solo para atender mi caso.</span></label>`;
+        <span>Autorizo de forma expresa el uso de <b>datos sensibles</b> que pueda dar (por ejemplo, sobre violencia, salud, mi situación económica o datos de niños, niñas y adolescentes), solo para atender mi caso.</span></label>`}`;
   }
   else if (id === 'tramite'){
     const opts = GROUP_ORDER.map(k => ({v:k, l:GROUPS[k].name, d:GROUPS[k].desc, badge:`<span class="catbadge" style="background:${GROUPS[k].color}">${GROUPS[k].letter}</span>`}));
@@ -305,7 +315,7 @@ function renderInterview(){
   const showProgress = IV.cat && firstQ >= 0 && i >= firstQ;
   const total = list.length - firstQ;
   const isLast = id === 'revision';
-  app.innerHTML = `
+  app.innerHTML = `${staffBanner()}
     <section class="card iv">
       ${showProgress ? `<div class="progress"><span style="width:${Math.round(((i - firstQ) / (total - 1)) * 100)}%"></span></div>
         <div class="progress-label"><span>${esc(CATS[IV.cat].name)}</span><span>Paso ${i - firstQ + 1} de ${total}</span></div>` : ''}
@@ -395,7 +405,8 @@ function buildPayload(){
       ciudad: (IV.contact.ciudad || '').trim(), correo: (IV.contact.correo || '').trim(),
     },
     relato: IV.relato.trim(),
-    consentimiento: {version: AVISO_VERSION, aceptado: new Date().toISOString(), datos: true, sensibles: true},
+    consentimiento: {version: AVISO_VERSION, aceptado: new Date().toISOString(), datos: true, sensibles: true,
+                     medio: STAFF ? 'verbal, registrado por el personal' : 'en línea'},
     cita: {fecha: IV.cita.fecha, hora: IV.cita.hora},
   };
 }
@@ -409,7 +420,9 @@ async function submitCase(){
     if (error) throw error;
     IV.sending = false;
     if (!r.ok && r.motivo === 'duplicado'){
-      IV.sendErr = `Ya existe una cita pendiente registrada con la cédula ${payload.contact.cedula}. ` +
+      IV.sendErr = STAFF ? `Esta persona (cédula ${payload.contact.cedula}) ya tiene una cita pendiente. ` +
+        'Búsquela en el portal por su cédula y use «Reagendar cita» si necesita cambiarla.' :
+        `Ya existe una cita pendiente registrada con la cédula ${payload.contact.cedula}. ` +
         'Solo se permite una cita por persona. Si necesita cambiarla o cancelarla, comuníquese con el Consultorio' +
         (CONSULTORIO.telefono ? ` al ${CONSULTORIO.telefono}` : '') + '.';
       renderInterview(); window.scrollTo(0, 0);
@@ -427,6 +440,13 @@ async function submitCase(){
     IV.sendErr = 'No se pudo agendar su cita. Revise su conexión e intente de nuevo.';
     renderInterview();
   }
+}
+
+/* Franja visible cuando un estudiante agenda en nombre de un cliente */
+function staffBanner(){
+  return STAFF ? `<div class="staff-bar noprint"><span>👩‍🎓 <b>Modo estudiante:</b> está agendando una cita en nombre de un cliente
+    <small>(${esc(STAFF_EMAIL)})</small>. Lea las preguntas al cliente y anote sus respuestas.</span>
+    <a class="btn ghost sm" href="panel.html">← Volver al portal</a></div>` : '';
 }
 
 /* Aviso de protección de datos (Ley Orgánica de Protección de Datos Personales del Ecuador) */
@@ -490,13 +510,19 @@ function descargarICS(c){
   a.download = `cita-${c.code}.ics`; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
-function linkWhatsApp(c){
-  const t = `*Mi cita en el ${CONSULTORIO.nombre}*\n📅 ${cap(c.citaTexto)}\n📍 ${lugarTexto()}${CONSULTORIO.mapa ? '\n' + CONSULTORIO.mapa : ''}\n\n` + descCita(c);
-  return 'https://wa.me/?text=' + encodeURIComponent(t);
+function linkWhatsApp(c, alCliente){
+  const titulo = alCliente ? `*Su cita en el ${CONSULTORIO.nombre}*` : `*Mi cita en el ${CONSULTORIO.nombre}*`;
+  const saludo = alCliente ? `Hola, ${c.contact.nombres.split(' ')[0]}. Le confirmamos su cita:\n` : '';
+  const t = `${saludo}${titulo}\n📅 ${cap(c.citaTexto)}\n📍 ${lugarTexto()}${CONSULTORIO.mapa ? '\n' + CONSULTORIO.mapa : ''}\n\n` + descCita(c) +
+    (alCliente && CONSULTORIO.telefono ? `\n\nSi necesita cambiar o cancelar su cita, llame al ${CONSULTORIO.telefono}.` : '');
+  // Al cliente: número de Ecuador sin el 0 inicial (099… -> 59399…)
+  const num = alCliente ? '593' + c.contact.telefono.replace(/\D/g, '').replace(/^0/, '') : '';
+  return `https://wa.me/${num}?text=` + encodeURIComponent(t);
 }
 
 function renderConfirmation(){
   const c = IV.done;
+  if (STAFF) return renderConfirmationStaff(c);
   app.innerHTML = `
     <section class="card iv">
       <div class="qlabel">✅ Su cita fue agendada</div>
@@ -529,7 +555,58 @@ function renderConfirmation(){
   document.getElementById('ics').addEventListener('click', () => descargarICS(c));
 }
 
-if (sb) renderInterview(); else app.innerHTML = SIN_CONFIG;
+/* Confirmación cuando agenda un estudiante: enviar los datos al cliente */
+function renderConfirmationStaff(c){
+  app.innerHTML = `${staffBanner()}
+    <section class="card iv">
+      <div class="qlabel">✅ Cita agendada para ${esc(c.contact.nombres)}</div>
+      <p class="qhelp">El caso ya aparece en el portal del estudiante, marcado como registrado por usted.</p>
+      <div class="code-big">${esc(c.code)}</div>
+      <div class="note" style="font-size:1rem">
+        <b>Cita presencial:</b> ${esc(cap(c.citaTexto))}<br>
+        <b>Cliente:</b> ${esc(c.contact.nombres)} · CI ${esc(c.contact.cedula)} · ${esc(c.contact.telefono)}<br>
+        <b>Trámite:</b> ${esc(c.catName)}
+      </div>
+      <div class="recordar noprint">
+        <h3 class="sub-h">📲 Envíele al cliente su código y la lista de documentos</h3>
+        <div class="recordar-btns">
+          <a class="btn sm wa-solid" href="${esc(linkWhatsApp(c, true))}" target="_blank" rel="noopener">💬 Enviar por WhatsApp al ${esc(c.contact.telefono)}</a>
+        </div>
+        <p class="small muted">Se abrirá WhatsApp con el mensaje listo: fecha, lugar, mapa, código y documentos. Revise y pulse enviar.
+          También puede dictarle el código por teléfono.</p>
+      </div>
+      ${c.reasons.length ? `<div class="alert" style="margin-top:1rem"><b>Caso prioritario:</b> ${esc(c.reasons.join('; '))}</div>` : ''}
+      ${c.elegibilidad ? `<div class="warn" style="margin-top:1rem">Recuerde verificar si el caso califica para el servicio gratuito.</div>` : ''}
+      <h2 style="margin-top:1.5rem">Documentos que el cliente debe traer</h2>
+      ${c.docs.map(s => `<div class="docsec"><h3>${esc(s.titulo)}</h3><ul class="doclist">${s.items.map(docItem).join('')}</ul></div>`).join('')}
+      <div class="ivnav noprint">
+        <button class="btn ghost" onclick="window.print()">🖨 Imprimir</button>
+        <span style="display:flex;gap:.5rem;flex-wrap:wrap">
+          <button class="btn ghost" id="otra">➕ Agendar otra cita</button>
+          <a class="btn" href="panel.html">Volver al portal</a>
+        </span>
+      </div>
+    </section>`;
+  document.getElementById('otra').addEventListener('click', () => { resetInterview(); renderInterview(); window.scrollTo(0, 0); });
+}
+
+/* Inicio */
+async function iniciar(){
+  if (!sb){ app.innerHTML = SIN_CONFIG; return; }
+  if (!STAFF) return renderInterview();
+  document.title = 'Nueva cita (modo estudiante) · Consultorio Jurídico Gratuito UEES';
+  const {data} = await sb.auth.getSession();
+  const {data: esPersonal} = data.session ? await sb.rpc('es_personal') : {data: false};
+  if (!esPersonal){
+    app.innerHTML = `<section class="card iv"><div class="qlabel">Primero inicie sesión en el portal</div>
+      <p class="qhelp">El modo estudiante solo funciona si ya ingresó al portal del estudiante en este mismo navegador.</p>
+      <div class="ivnav"><a class="btn ghost" href="./">Ir al cuestionario del cliente</a><a class="btn" href="panel.html">Ir al portal</a></div></section>`;
+    return;
+  }
+  STAFF_EMAIL = data.session.user.email;
+  renderInterview();
+}
+iniciar();
 </script>
 </body>
 </html>

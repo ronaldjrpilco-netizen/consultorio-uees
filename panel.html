@@ -141,6 +141,9 @@ function render(){ if (!P.loaded) return; P.view === 'calendario' ? renderCalend
    Casos
    ========================================================= */
 const citaTime = c => new Date(c.cita.inicio).getTime();
+/* Agendar en nombre de un cliente (llamada o visita): abre el cuestionario en modo estudiante */
+const btnNuevaCita = () => `<a class="btn sm" href="index.html?modo=estudiante" target="_blank" rel="noopener"
+  title="Para clientes que llaman o llegan en persona">➕ Nueva cita</a>`;
 const isOpen = c => !['atendido', 'noprocede', 'cancelada'].includes(c.status);
 
 function renderCases(){
@@ -157,6 +160,7 @@ function renderCases(){
     <div class="panel-head">
       <div><h1>Casos registrados</h1>
         <p class="muted" style="margin:0">Información llenada por los clientes, agrupada por tipo de trámite.</p></div>
+      ${btnNuevaCita()}
     </div>
     <div class="stats">${[
       ['Total de casos', all.length, ''],
@@ -263,6 +267,7 @@ function renderCalendar(){
           <button class="btn ghost sm" id="c_prev">‹ Anterior</button>
           <button class="btn ghost sm" id="c_today">Hoy</button>
           <button class="btn ghost sm" id="c_next">Siguiente ›</button>
+          ${btnNuevaCita()}
         </div>
       </div>
       <div class="cal">${DOW.map(d => `<div class="dh">${d}</div>`).join('')}${cells}</div>
@@ -357,8 +362,8 @@ function openCase(id){
             <dt>Celular</dt><dd>${esc(c.contact.telefono)}</dd>
             <dt>Dirección</dt><dd>${esc(c.contact.direccion)}${c.contact.ciudad ? ', ' + esc(c.contact.ciudad) : ''}</dd>
             <dt>Correo</dt><dd>${esc(c.contact.correo || '—')}</dd>
-            <dt>Registrado</dt><dd>${fmtDateTime(c.createdAt)}</dd>
-            <dt>Protección de datos</dt><dd>${c.consentimiento ? `Autorizó datos y datos sensibles (aviso v.${esc(c.consentimiento.version)}, ${fmtDateTime(c.consentimiento.aceptado)})` : '—'}</dd>
+            <dt>Registrado</dt><dd>${fmtDateTime(c.createdAt)} · ${c.registradoPor ? 'por el personal (' + esc(c.registradoPor) + ')' : 'por el cliente en línea'}</dd>
+            <dt>Protección de datos</dt><dd>${c.consentimiento ? `Autorizó datos y datos sensibles${c.consentimiento.medio ? ' (' + esc(c.consentimiento.medio) + ')' : ''} · aviso v.${esc(c.consentimiento.version)}, ${fmtDateTime(c.consentimiento.aceptado)}` : '—'}</dd>
           </dl></section>
         <section><h3>Respuestas del cuestionario</h3>
           <dl class="kv">${c.respuestas.map(x => `<dt>${esc(x.p)}</dt><dd>${esc(x.r)}</dd>`).join('')}</dl></section>
@@ -381,6 +386,7 @@ function openCase(id){
           <div class="field"><label for="m_note">Nota interna</label>
             <textarea id="m_note" style="min-height:80px" maxlength="1000" placeholder="Observaciones del practicante o tutor…"></textarea>
             <button class="btn sm" id="m_addnote" style="align-self:flex-start">Agregar nota</button></div>
+          ${['nuevo', 'revision'].includes(c.status) ? '<button class="btn ghost sm" id="m_reag" style="margin-bottom:.5rem">📅 Reagendar cita</button>' : ''}
           ${!c.cita.cancelada ? '<button class="btn ghost sm danger" id="m_cancel">Cancelar cita y liberar horario</button>' : ''}
           <h3 style="margin-top:1.25rem">Historial</h3>
           <ul class="hist">${[...c.history].reverse().map(h => `<li class="${h.note ? 'note-item' : ''}"><time>${fmtDateTime(h.at)}${h.by ? ' · ' + esc(h.by) : ''}</time>${esc(h.text)}</li>`).join('')}</ul>
@@ -400,12 +406,63 @@ function openCase(id){
     const t = document.getElementById('m_note').value.trim();
     if (t) change(id, u => u.history.push({at: new Date().toISOString(), text: 'Nota: ' + t, note: true, by: P.user ? P.user.email : ''}), null, 'Nota agregada');
   });
+  document.getElementById('m_reag')?.addEventListener('click', () => openReagendar(id));
   document.getElementById('m_cancel')?.addEventListener('click', () => {
     if (confirm(`¿Cancelar la cita de ${c.contact.nombres} (${c.cita.texto})? El horario quedará libre para otros clientes.`))
       change(id, u => u.status = 'cancelada', 'Cita cancelada: el horario quedó libre', 'Cita cancelada');
   });
   modal.querySelectorAll('[data-doc]').forEach(cb => cb.addEventListener('change', () =>
     change(id, u => { if (cb.checked) u.docs_checked[cb.dataset.doc] = true; else delete u.docs_checked[cb.dataset.doc]; })));
+}
+
+/* Reagendar: elegir otro día y hora libres (la base de datos vuelve a verificar que estén libres) */
+async function openReagendar(id){
+  const c = P.cases.find(x => x.id === id); if (!c) return;
+  const R = {fecha: null, hora: null, slots: null, err: ''};
+  const draw = () => {
+    const dia = R.slots && R.slots.find(d => d.fecha === R.fecha);
+    modal.innerHTML = `
+    <div class="sheet" style="max-width:560px">
+      <div class="sheet-h"><div><div class="small muted">Reagendar cita · ${esc(c.code)}</div><h2 style="margin:0">${esc(c.contact.nombres)}</h2>
+        <div class="small muted">Cita actual: ${esc(cap(c.cita.texto))}</div></div><button class="x" id="mx">×</button></div>
+      <div style="padding:1.25rem 1.5rem">
+        ${!R.slots ? '<div class="spinner"></div>' : !R.slots.length ? '<div class="card empty">No hay horarios libres en los próximos días.</div>' : `
+          <label class="small"><b>1. Elija el nuevo día</b></label>
+          <div class="reag-days">${R.slots.map(d => `<button data-f="${d.fecha}" class="${R.fecha === d.fecha ? 'sel' : ''}">${esc(cap(etiquetaDia(d.fecha)))}</button>`).join('')}</div>
+          ${dia ? `<label class="small"><b>2. Elija la hora</b></label>
+            <div class="reag-hours">${dia.horas.map(h => `<button data-h="${h}" class="${R.hora === h ? 'sel' : ''}">${h}</button>`).join('')}</div>` : ''}
+          ${R.err ? `<div class="alert small" style="margin-bottom:1rem">${esc(R.err)}</div>` : ''}
+          <div style="display:flex;gap:.5rem;justify-content:flex-end">
+            <button class="btn ghost" id="r_back">Volver</button>
+            <button class="btn" id="r_ok" ${R.fecha && R.hora ? '' : 'disabled'}>Confirmar nuevo horario</button>
+          </div>
+          <p class="small muted" style="margin-top:.75rem">Avise al cliente del cambio (por ejemplo, por WhatsApp o llamada). El cambio queda en el historial del caso.</p>`}
+      </div>
+    </div>`;
+    modal.classList.remove('hidden');
+    document.getElementById('mx').addEventListener('click', closeModal);
+    document.getElementById('r_back')?.addEventListener('click', () => openCase(id));
+    modal.querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', () => { R.fecha = b.dataset.f; R.hora = null; R.err = ''; draw(); }));
+    modal.querySelectorAll('[data-h]').forEach(b => b.addEventListener('click', () => { R.hora = b.dataset.h; R.err = ''; draw(); }));
+    document.getElementById('r_ok')?.addEventListener('click', async e => {
+      e.target.disabled = true;
+      const {data, error} = await sb.rpc('reagendar_cita', {p_id: id, p_fecha: R.fecha, p_hora: R.hora});
+      if (error){ R.err = error.message || 'No se pudo reagendar.'; return draw(); }
+      if (!data.ok){ R.err = 'Ese horario acaba de ser ocupado. Elija otro.'; R.hora = null; await cargar(); return draw(); }
+      toast(`Cita reagendada: ${etiquetaDia(R.fecha)} a las ${R.hora}`);
+      await reload(); openCase(id);
+    });
+  };
+  const cargar = async () => {
+    const dias = diasHabiles();
+    const {data, error} = await sb.rpc('horarios_ocupados', {desde: dias[0], hasta: dias[dias.length - 1]});
+    if (error) return handleError(error);
+    const ocupado = new Set(data.map(o => o.fecha + ' ' + o.hora));
+    const completo = new Set(data.filter(o => o.hora === '*').map(o => o.fecha));
+    R.slots = dias.filter(f => !completo.has(f)).map(f => ({fecha: f, horas: HORARIO.HORAS.filter(h => !ocupado.has(f + ' ' + h))})).filter(d => d.horas.length);
+    if (R.fecha && !R.slots.some(d => d.fecha === R.fecha)) R.fecha = null;
+  };
+  draw(); await cargar(); draw();
 }
 
 function closeModal(){
@@ -417,6 +474,8 @@ addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 
 /* Buscar casos nuevos cada minuto */
 setInterval(() => { if (P.user && P.loaded && modal.classList.contains('hidden')) reload(true); }, 60000);
+/* Al volver a esta pestaña (por ejemplo, después de agendar una cita nueva) se actualiza la lista */
+document.addEventListener('visibilitychange', () => { if (!document.hidden && P.user && P.loaded) reload(true); });
 
 /* Inicio */
 if (!sb) app.innerHTML = SIN_CONFIG;
