@@ -228,3 +228,28 @@ details.docinfo p{margin:.3rem 0;color:#4a3a3f;line-height:1.45}
 details.flash{animation:gflash 1.2s ease}
 @keyframes gflash{0%{box-shadow:0 0 0 3px var(--uees)}100%{box-shadow:0 0 0 0 transparent}}
 @media print{details.docinfo,.glosario,details.info{display:none}}
+
+/* Celular: días en una fila deslizable para ver las horas sin bajar tanto */
+@media (max-width:600px){
+  .days{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding:.2rem .1rem .6rem;-webkit-overflow-scrolling:touch}
+  .day{flex:0 0 68px;scroll-snap-align:start}
+  .hours{grid-template-columns:1fr 1fr}
+}
+.days-hint{display:none;font-size:.8rem;color:var(--muted);margin:-.2rem 0 .4rem}
+@media (max-width:600px){.days-hint{display:block}.days{position:relative}}
+
+/* Pantallas táctiles: el botón de bloquear siempre visible */
+@media (hover:none){ .cell .addblk{opacity:1} }
+/* Calendario en celular: cada cita muestra solo la hora (toque para ver el caso) */
+@media (max-width:600px){
+  .cal-head .actions{display:flex;gap:.35rem}
+  .cal .dh{font-size:.68rem;padding:.35rem .1rem;letter-spacing:0}
+  .cal .cell{min-height:64px;padding:.2rem}
+  .cal .dnum{width:22px;height:22px;font-size:.75rem}
+  .ev{font-size:.68rem;padding:.15rem .2rem;text-align:center;border-left-width:2px}
+  .ev .ev-n,.ev .ev-c{display:none}
+  .cell .addblk{font-size:.85rem;padding:0 .15rem;font-weight:700}
+  .cell .addblk .ab-t{display:none}
+  .blk{font-size:.62rem;padding:.1rem .2rem}
+  .tabs{flex-wrap:wrap}
+}

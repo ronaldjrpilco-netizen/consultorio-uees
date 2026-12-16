@@ -269,6 +269,7 @@ function renderInterview(){
     else {
       const day = IV.slots.find(d => d.fecha === IV.selDay);
       body += `<h3 class="sub-h">1. Elija el día</h3>
+        <span class="days-hint">Deslice hacia el lado para ver más días →</span>
         <div class="days">${IV.slots.map(d => `<button type="button" class="day ${d.fecha === IV.selDay ? 'sel' : ''}" data-day="${d.fecha}"><small>${esc(d.diaSemana)}</small><b>${esc(d.dia)}</b><small>${esc(d.mes)}</small></button>`).join('')}</div>
         ${day ? `<h3 class="sub-h">2. Elija la hora · ${esc(cap(day.etiqueta))}</h3>
         <div class="hours">${day.horas.map(h => { const fin = String(Number(h.slice(0, 2)) + 1).padStart(2, '0') + h.slice(2);
@@ -314,6 +315,9 @@ function renderInterview(){
     </section>`;
 
   bindInterview(id);
+  // En celular la fila de días se desliza: dejar visible el día elegido
+  const dias = app.querySelector('.days'), dsel = dias?.querySelector('.day.sel');
+  if (dias && dsel && dias.scrollWidth > dias.clientWidth) dias.scrollLeft = dsel.offsetLeft - (dias.clientWidth - dsel.offsetWidth) / 2;
 }
 
 function bindInterview(id){
@@ -356,7 +360,10 @@ function bindInterview(id){
   rel?.addEventListener('input', () => { stopDictado(); IV.relato = rel.value; document.getElementById('cnt').textContent = rel.value.length; });
   document.getElementById('mic')?.addEventListener('click', () => { if (dict) stopDictado(); else startDictado(); });
 
-  app.querySelectorAll('[data-day]').forEach(b => b.addEventListener('click', () => { IV.selDay = b.dataset.day; renderInterview(); }));
+  app.querySelectorAll('[data-day]').forEach(b => b.addEventListener('click', () => {
+    IV.selDay = b.dataset.day; renderInterview();
+    app.querySelector('.hours')?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+  }));
   app.querySelectorAll('[data-hour]').forEach(b => b.addEventListener('click', () => {
     const d = IV.slots.find(x => x.fecha === IV.selDay);
     IV.cita = {fecha:d.fecha, hora:b.dataset.hour, texto:`${d.etiqueta} a las ${b.dataset.hour}`};

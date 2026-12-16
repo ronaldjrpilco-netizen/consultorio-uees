@@ -247,10 +247,10 @@ function renderCalendar(){
       const evs = byDay[key] || [];
       const bl = blq[key] || [];
       cells += `<div class="cell ${d.getMonth() !== m.getMonth() ? 'out' : ''} ${key === today ? 'today' : ''} ${bl.some(b => !b.hora) ? 'blocked' : ''}">
-        <span class="dnum">${d.getDate()}</span>${key > today ? `<button class="addblk" data-blk="${key}" title="Bloquear día u hora">+ bloquear</button>` : ''}
+        <span class="dnum">${d.getDate()}</span>${key > today ? `<button class="addblk" data-blk="${key}" title="Bloquear día u hora">+<span class="ab-t"> bloquear</span></button>` : ''}
         ${bl.map(b => `<div class="blk"><span>⛔ ${b.hora ? esc(b.hora) : 'Todo el día'}${b.motivo ? ' · ' + esc(b.motivo) : ''}</span><button data-unblk="${esc(b.id)}" title="Quitar bloqueo">✕</button></div>`).join('')}
         ${evs.map(c => `<button class="ev ${c.priority === 'alta' ? 'urg' : ''} ${isOpen(c) ? '' : 'done'}" data-id="${esc(c.id)}" style="--c:${(GROUPS[c.groupKey] || {}).color}" title="${esc(c.catName)}">
-          <b>${esc(c.cita.hora)} · ${esc(c.contact.nombres.split(' ').slice(0, 2).join(' '))}</b>${esc(c.code)}</button>`).join('')}
+          <b>${esc(c.cita.hora)}<span class="ev-n"> · ${esc(c.contact.nombres.split(' ').slice(0, 2).join(' '))}</span></b><span class="ev-c">${esc(c.code)}</span></button>`).join('')}
       </div>`;
     }
   }
