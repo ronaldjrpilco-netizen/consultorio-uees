@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agende su cita · Consultorio Jurídico Gratuito UEES</title>
+<link rel="icon" href="logo-uees.png">
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo"><img src="logo-uees.png" alt="UEES"></span>
+    <span><strong>Consultorio Jurídico Gratuito</strong><small>Universidad Espíritu Santo · Familia, niñez y adolescencia</small></span></div>
+</header>
+<main id="app"></main>
+<footer class="foot">Servicio gratuito para personas de bajos recursos y grupos de atención prioritaria.<br>Este registro no reemplaza la asesoría de un abogado.</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="datos.js"></script>
+<script>
+const app = document.getElementById('app');
+const sb = conectar({auth: {persistSession: false}});
+
+/* =========================================================
+   Cuestionario del cliente
+   ========================================================= */
+let IV;
+function resetInterview(){
+  IV = {cur:'bienvenida', group:null, cat:null, a:{}, contact:{ciudad:'Guayaquil'}, relato:'', consent:false,
+        touched:false, slots:null, loadingSlots:false, slotErr:'', slotMsg:'', selDay:null, cita:null, sending:false, sendErr:'', done:null};
+}
+resetInterview();
+
+function screens(){
+  const s = ['bienvenida', 'tramite'];
+  if (IV.group === 'otro') return [...s, 'fuera'];
+  if (!IV.group) return s;
+  if (typesOf(IV.group).length > 1) s.push('tipo');
+  if (IV.cat) s.push(...visibleQs(IV.cat, IV.a).map(q => 'q:' + q.id), 'datos', 'relato', 'cita', 'revision');
+  return s;
+}
+
+function contactErrors(){
+  const c = IV.contact, e = {};
+  if ((c.nombres || '').trim().split(/\s+/).length < 2) e.nombres = 'Escriba sus nombres y apellidos completos.';
+  if (!/^\d{10}$/.test((c.cedula || '').trim())) e.cedula = 'La cédula debe tener 10 dígitos.';
+  if (!/^\d{7,10}$/.test((c.telefono || '').replace(/[\s-]/g, ''))) e.telefono = 'Ingrese un número de celular válido (10 dígitos).';
+  if ((c.direccion || '').trim().length < 6) e.direccion = 'Escriba su dirección (calle, número o manzana/villa, sector).';
+  if (c.correo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.correo)) e.correo = 'El correo no parece válido.';
+  return e;
+}
+
+function canContinue(id){
+  if (id === 'bienvenida') return IV.consent;
+  if (id === 'tramite') return !!IV.group;
+  if (id === 'tipo') return !!IV.cat;
+  if (id.startsWith('q:')){
+    const q = getQ(IV.cat, id.slice(2)); const v = IV.a[q.id];
+    if (v === undefined || String(v).trim() === '') return false;
+    if (q.type === 'number'){ const n = Number(v); return !isNaN(n) && n >= q.min && n <= q.max; }
+    if (q.type === 'date') return v <= todayStr();
+    return true;
+  }
+  if (id === 'datos') return Object.keys(contactErrors()).length === 0;
+  if (id === 'cita') return !!IV.cita;
+  if (id === 'revision') return !IV.sending;
+  return true;
+}
+
+function go(delta){
+  const list = screens(); const i = list.indexOf(IV.cur);
+  const next = list[i + delta];
+  if (next){ IV.cur = next; IV.touched = false; renderInterview(); window.scrollTo(0, 0); }
+}
+
+function optionList(name, options, value){
+  return `<div class="options" role="radiogroup">${options.map(o => `
+    <button type="button" class="opt ${value === o.v ? 'sel' : ''}" role="radio" aria-checked="${value === o.v}" data-name="${name}" data-v="${esc(o.v)}">
+      ${o.badge || '<span class="dot"></span>'}<span><b>${esc(o.l)}</b>${o.d ? `<small>${esc(o.d)}</small>` : ''}</span>
+    </button>`).join('')}</div>`;
+}
+
+function loadSlots(){
+  if (IV.loadingSlots) return;
+  IV.loadingSlots = true; IV.slotErr = '';
+  const dias = diasHabiles();
+  sb.rpc('horarios_ocupados', {desde: dias[0], hasta: dias[dias.length - 1]}).then(({data, error}) => {
+    if (error) throw error;
+    const ocupado = new Set(data.map(o => o.fecha + ' ' + o.hora));
+    const diaCompleto = new Set(data.filter(o => o.hora === '*').map(o => o.fecha));
+    const s = dias.filter(f => !diaCompleto.has(f)).map(f => {
+      const d = new Date(f + 'T12:00:00');
+      return {fecha: f, horas: HORARIO.HORAS.filter(h => !ocupado.has(f + ' ' + h)),
+        diaSemana: DIAS_ES[d.getDay()].slice(0, 3), dia: String(d.getDate()), mes: MESES_ES[d.getMonth()].slice(0, 3), etiqueta: etiquetaDia(f)};
+    }).filter(x => x.horas.length);
+    IV.slots = s;
+    if (!IV.selDay || !s.some(d => d.fecha === IV.selDay)) IV.selDay = s.length ? s[0].fecha : null;
+  }).catch(() => {
+    IV.slotErr = 'No pudimos cargar los horarios. Revise su conexión e intente de nuevo.';
+  }).finally(() => {
+    IV.loadingSlots = false;
+    if (IV.cur === 'cita') renderInterview();
+  });
+}
+
+function renderInterview(){
+  if (IV.done) return renderConfirmation();
+  const list = screens();
+  let i = list.indexOf(IV.cur);
+  if (i < 0){ IV.cur = list[0]; i = 0; }
+  const id = IV.cur;
+  let body = '';
+
+  if (id === 'bienvenida'){
+    body = `
+      <div class="qlabel">Agende su cita en el Consultorio Jurídico Gratuito</div>
+      <p class="qhelp">Le haremos algunas preguntas sobre su caso, una por una. Al final elegirá el día y la hora de su cita presencial y sabrá exactamente qué documentos traer. Toma unos 5 minutos.</p>
+      <div class="note" style="margin-bottom:1rem">
+        Atendemos casos de <b>familia, niñez y adolescencia</b>: divorcios, unión de hecho, pensión de alimentos, tenencia, visitas, patria potestad y curador especial.
+        El servicio es gratuito y está dirigido a <b>personas de bajos recursos y grupos de atención prioritaria</b>.
+      </div>
+      <label class="chk"><input type="checkbox" id="consent" ${IV.consent ? 'checked' : ''}>
+        <span>Autorizo el uso de mis datos personales únicamente para que el Consultorio Jurídico Gratuito de la UEES revise y atienda mi caso.</span></label>`;
+  }
+  else if (id === 'tramite'){
+    const opts = GROUP_ORDER.map(k => ({v:k, l:GROUPS[k].name, d:GROUPS[k].desc, badge:`<span class="catbadge" style="background:${GROUPS[k].color}">${GROUPS[k].letter}</span>`}));
+    opts.push({v:'otro', l:'Otro tema', d:'Mi consulta no es sobre ninguno de estos temas.', badge:'<span class="catbadge" style="background:#a99ca0">?</span>'});
+    body = `<div class="qlabel">¿En qué podemos ayudarle?</div>
+      <p class="qhelp">Elija la opción que más se parezca a su situación.</p>
+      ${optionList('group', opts, IV.group)}`;
+  }
+  else if (id === 'tipo'){
+    const opts = typesOf(IV.group).map(k => ({v:k, l:CATS[k].name, d:CATS[k].desc}));
+    body = `<div class="qlabel">${esc(GROUPS[IV.group].name)}: ¿cuál es su caso?</div>
+      <p class="qhelp">Elija el trámite que corresponde a su situación.</p>
+      ${optionList('tipo', opts, IV.cat)}`;
+  }
+  else if (id === 'fuera'){
+    body = `<div class="qlabel">Por este medio no recibimos ese tipo de casos</div>
+      <p class="qhelp">El agendamiento en línea es solo para trámites de familia, niñez y adolescencia.</p>
+      <div class="note">Para otras consultas, acérquese directamente al Consultorio Jurídico Gratuito de la UEES en su horario de atención.</div>`;
+  }
+  else if (id.startsWith('q:')){
+    const q = getQ(IV.cat, id.slice(2)); const v = IV.a[q.id] ?? '';
+    let input;
+    if (q.options) input = optionList(q.id, q.options, v);
+    else if (q.type === 'number') input = `<input type="number" id="qin" inputmode="numeric" value="${esc(v)}" min="${q.min}" max="${q.max}" placeholder="${esc(q.placeholder || '')}">`;
+    else if (q.type === 'date') input = `<input type="date" id="qin" value="${esc(v)}" max="${todayStr()}">`;
+    else input = `<input type="text" id="qin" maxlength="200" value="${esc(v)}" placeholder="${esc(q.placeholder || '')}">`;
+    const note = q.note ? q.note(IV.a) : '';
+    body = `<div class="qlabel">${esc(q.label)}</div>
+      ${q.help ? `<p class="qhelp">${esc(q.help)}</p>` : '<div style="height:1rem"></div>'}
+      ${input}${note ? `<div style="margin-top:1rem">${note}</div>` : ''}`;
+  }
+  else if (id === 'datos'){
+    const c = IV.contact, e = IV.touched ? contactErrors() : {};
+    const f = (k, label, type, extra = '') => `
+      <div class="field"><label for="c_${k}">${label}</label>
+        <input type="${type}" id="c_${k}" data-c="${k}" value="${esc(c[k] || '')}" ${extra}>
+        ${e[k] ? `<span class="err">${e[k]}</span>` : ''}</div>`;
+    body = `<div class="qlabel">Sus datos personales</div>
+      <p class="qhelp">Los usaremos para identificar su caso y comunicarnos con usted.</p>
+      ${f('nombres', 'Nombres y apellidos completos *', 'text', 'autocomplete="name" maxlength="120"')}
+      <div class="row2">
+        ${f('cedula', 'Número de cédula *', 'text', 'inputmode="numeric" maxlength="10"')}
+        ${f('telefono', 'Número de celular *', 'tel', 'inputmode="tel" autocomplete="tel" maxlength="12"')}
+      </div>
+      ${f('direccion', 'Dirección domiciliaria *', 'text', 'autocomplete="street-address" maxlength="300" placeholder="Calle principal y secundaria, manzana/villa, sector"')}
+      <div class="row2">
+        ${f('ciudad', 'Ciudad', 'text', 'maxlength="80"')}
+        ${f('correo', 'Correo electrónico (opcional)', 'email', 'autocomplete="email" maxlength="120"')}
+      </div>
+      <p class="small muted">Los campos con * son obligatorios.</p>`;
+  }
+  else if (id === 'relato'){
+    body = `<div class="qlabel">Cuéntenos brevemente su situación</div>
+      <p class="qhelp">Opcional. Escriba con sus propias palabras lo que considere importante. No incluya contraseñas ni datos bancarios.</p>
+      <textarea id="relato" maxlength="2000" placeholder="Ej. Nos separamos hace un año y él dejó de aportar para los gastos de los niños…">${esc(IV.relato)}</textarea>
+      <div class="small muted" style="text-align:right"><span id="cnt">${IV.relato.length}</span>/2000</div>`;
+  }
+  else if (id === 'cita'){
+    body = `<div class="qlabel">Elija el día y la hora de su cita</div>
+      <p class="qhelp">La cita es <b>presencial</b> en el Consultorio Jurídico Gratuito de la UEES y dura aproximadamente una hora. Solo se muestran los horarios disponibles.</p>`;
+    if (IV.slotMsg) body += `<div class="warn" style="margin-bottom:1rem">${esc(IV.slotMsg)}</div>`;
+    if (IV.slotErr) body += `<div class="alert">${esc(IV.slotErr)}</div><p><button class="btn ghost sm" id="retry">Intentar de nuevo</button></p>`;
+    else if (!IV.slots){ body += '<div class="spinner"></div><p class="muted small" style="text-align:center">Buscando horarios disponibles…</p>'; loadSlots(); }
+    else if (!IV.slots.length) body += '<div class="warn">En este momento no hay horarios disponibles. Por favor intente más tarde o comuníquese con el Consultorio.</div>';
+    else {
+      const day = IV.slots.find(d => d.fecha === IV.selDay);
+      body += `<h3 class="sub-h">1. Elija el día</h3>
+        <div class="days">${IV.slots.map(d => `<button type="button" class="day ${d.fecha === IV.selDay ? 'sel' : ''}" data-day="${d.fecha}"><small>${esc(d.diaSemana)}</small><b>${esc(d.dia)}</b><small>${esc(d.mes)}</small></button>`).join('')}</div>
+        ${day ? `<h3 class="sub-h">2. Elija la hora · ${esc(cap(day.etiqueta))}</h3>
+        <div class="hours">${day.horas.map(h => { const fin = String(Number(h.slice(0, 2)) + 1).padStart(2, '0') + h.slice(2);
+          return `<button type="button" class="hour ${IV.cita && IV.cita.fecha === day.fecha && IV.cita.hora === h ? 'sel' : ''}" data-hour="${h}">${h} – ${fin}</button>`; }).join('')}</div>` : ''}
+        ${IV.cita ? `<div class="note" style="margin-top:1.25rem">Cita seleccionada: <b>${esc(IV.cita.texto)}</b></div>` : ''}`;
+    }
+  }
+  else if (id === 'revision'){
+    const qs = visibleQs(IV.cat, IV.a); const c = IV.contact;
+    body = `<div class="qlabel">Revise su información</div>
+      <p class="qhelp">Si algo no está bien, use “Editar” para corregirlo. Al confirmar, su cita quedará agendada.</p>
+      ${IV.sendErr ? `<div class="alert" style="margin-bottom:1rem">${esc(IV.sendErr)}</div>` : ''}
+      <div class="review">
+        <h3>Su cita <button class="linkbtn small" data-edit="cita">Cambiar</button></h3>
+        <dl><dt>Fecha y hora</dt><dd>${esc(IV.cita.texto)}</dd><dt>Modalidad</dt><dd>Presencial</dd></dl>
+        <h3>Tipo de trámite <button class="linkbtn small" data-edit="tramite">Editar</button></h3>
+        <dl><dt>Trámite</dt><dd>${esc(CATS[IV.cat].name)}</dd><dt>Área</dt><dd>${esc(CATS[IV.cat].area)}</dd></dl>
+        <h3>Sus respuestas</h3>
+        <dl>${qs.map(q => `<dt>${esc(q.label)}</dt><dd>${esc(answerText(q, IV.a[q.id]))} <button class="linkbtn small" data-edit="q:${q.id}">Editar</button></dd>`).join('')}</dl>
+        <h3>Datos personales <button class="linkbtn small" data-edit="datos">Editar</button></h3>
+        <dl><dt>Nombres completos</dt><dd>${esc(c.nombres)}</dd><dt>Cédula</dt><dd>${esc(c.cedula)}</dd>
+            <dt>Celular</dt><dd>${esc(c.telefono)}</dd><dt>Dirección</dt><dd>${esc(c.direccion)}${c.ciudad ? ', ' + esc(c.ciudad) : ''}</dd>
+            <dt>Correo</dt><dd>${esc(c.correo || '—')}</dd></dl>
+        <h3>Relato <button class="linkbtn small" data-edit="relato">Editar</button></h3>
+        <p>${IV.relato ? esc(IV.relato) : '<span class="muted">Sin relato</span>'}</p>
+      </div>`;
+  }
+
+  const firstQ = list.findIndex(s => s.startsWith('q:'));
+  const showProgress = IV.cat && firstQ >= 0 && i >= firstQ;
+  const total = list.length - firstQ;
+  const isLast = id === 'revision';
+  app.innerHTML = `
+    <section class="card iv">
+      ${showProgress ? `<div class="progress"><span style="width:${Math.round(((i - firstQ) / (total - 1)) * 100)}%"></span></div>
+        <div class="progress-label"><span>${esc(CATS[IV.cat].name)}</span><span>Paso ${i - firstQ + 1} de ${total}</span></div>` : ''}
+      ${body}
+      <div class="ivnav">
+        ${i > 0 && !IV.sending ? `<button class="btn ghost" id="back">← Atrás</button>` : '<span></span>'}
+        ${id === 'fuera' ? ''
+          : `<button class="btn" id="next" ${canContinue(id) || id === 'datos' ? '' : 'disabled'}>${isLast ? (IV.sending ? 'Agendando su cita…' : 'Confirmar y agendar cita') : 'Continuar →'}</button>`}
+      </div>
+    </section>`;
+
+  bindInterview(id);
+}
+
+function bindInterview(id){
+  const next = document.getElementById('next');
+  const refresh = () => { if (next && id !== 'datos') next.disabled = !canContinue(id); };
+  document.getElementById('back')?.addEventListener('click', () => go(-1));
+  next?.addEventListener('click', () => {
+    if (id === 'datos' && !canContinue(id)){ IV.touched = true; renderInterview(); return; }
+    if (id === 'revision') return submitCase();
+    go(1);
+  });
+  document.getElementById('consent')?.addEventListener('change', e => { IV.consent = e.target.checked; refresh(); });
+  document.getElementById('retry')?.addEventListener('click', () => { IV.slotErr = ''; IV.slots = null; renderInterview(); });
+
+  app.querySelectorAll('.opt').forEach(b => b.addEventListener('click', () => {
+    const name = b.dataset.name, v = b.dataset.v;
+    if (name === 'group'){
+      if (IV.group !== v){ IV.group = v; const t = v === 'otro' ? [] : typesOf(v); IV.cat = t.length === 1 ? t[0] : null; IV.a = {}; }
+    }
+    else if (name === 'tipo'){ if (IV.cat !== v){ IV.cat = v; IV.a = {}; } }
+    else IV.a[name] = v;
+    renderInterview();
+  }));
+
+  const qin = document.getElementById('qin');
+  if (qin){
+    const qid = id.slice(2);
+    qin.addEventListener('input', () => { IV.a[qid] = qin.value; refresh(); });
+    if (qin.type === 'date') qin.addEventListener('change', () => { IV.a[qid] = qin.value; renderInterview(); });
+    qin.addEventListener('keydown', e => { if (e.key === 'Enter' && canContinue(id)) go(1); });
+    if (qin.type !== 'date') qin.focus();
+  }
+
+  app.querySelectorAll('[data-c]').forEach(inp => {
+    inp.addEventListener('input', () => { IV.contact[inp.dataset.c] = inp.value; refresh(); });
+    inp.addEventListener('blur', () => { if (IV.touched) renderInterview(); });
+  });
+
+  const rel = document.getElementById('relato');
+  rel?.addEventListener('input', () => { IV.relato = rel.value; document.getElementById('cnt').textContent = rel.value.length; });
+
+  app.querySelectorAll('[data-day]').forEach(b => b.addEventListener('click', () => { IV.selDay = b.dataset.day; renderInterview(); }));
+  app.querySelectorAll('[data-hour]').forEach(b => b.addEventListener('click', () => {
+    const d = IV.slots.find(x => x.fecha === IV.selDay);
+    IV.cita = {fecha:d.fecha, hora:b.dataset.hour, texto:`${d.etiqueta} a las ${b.dataset.hour}`};
+    IV.slotMsg = '';
+    renderInterview();
+  }));
+
+  app.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.edit === 'cita') IV.slots = null; // volver a consultar horarios libres
+    IV.cur = b.dataset.edit; renderInterview(); window.scrollTo(0, 0);
+  }));
+}
+
+function buildPayload(){
+  const c = CATS[IV.cat];
+  return {
+    cat: IV.cat, prefix: c.prefix, catName: c.name, groupKey: c.group, groupName: GROUPS[c.group].name, area: c.area,
+    sub: c.sub ? c.sub(IV.a) : '',
+    reasons: priorityReasons(IV.cat, IV.a), elegibilidad: needsEligCheck(IV.a),
+    respuestas: visibleQs(IV.cat, IV.a).map(q => ({p: q.label, r: answerText(q, IV.a[q.id])})),
+    docs: docSections(IV.cat, IV.a).map(s => ({titulo: s.title, items: s.items})),
+    contact: {
+      nombres: IV.contact.nombres.trim().replace(/\s+/g, ' '), cedula: IV.contact.cedula.trim(),
+      telefono: IV.contact.telefono.replace(/[\s-]/g, ''), direccion: IV.contact.direccion.trim(),
+      ciudad: (IV.contact.ciudad || '').trim(), correo: (IV.contact.correo || '').trim(),
+    },
+    relato: IV.relato.trim(),
+    cita: {fecha: IV.cita.fecha, hora: IV.cita.hora},
+  };
+}
+
+async function submitCase(){
+  if (IV.sending) return;
+  IV.sending = true; IV.sendErr = ''; renderInterview();
+  const payload = buildPayload();
+  try {
+    const {data: r, error} = await sb.rpc('registrar_caso', {p: payload});
+    if (error) throw error;
+    IV.sending = false;
+    if (!r.ok){
+      IV.slots = null; IV.cita = null;  // se vuelven a consultar los horarios libres
+      IV.slotMsg = 'El horario que eligió acaba de ser ocupado por otra persona. Por favor elija otro.';
+      IV.cur = 'cita'; renderInterview(); window.scrollTo(0, 0);
+      return;
+    }
+    IV.done = {...payload, code: r.code, citaTexto: IV.cita.texto};
+    renderConfirmation(); window.scrollTo(0, 0);
+  } catch (e) {
+    IV.sending = false;
+    IV.sendErr = 'No se pudo agendar su cita. Revise su conexión e intente de nuevo.';
+    renderInterview();
+  }
+}
+
+function renderConfirmation(){
+  const c = IV.done;
+  app.innerHTML = `
+    <section class="card iv">
+      <div class="qlabel">✅ Su cita fue agendada</div>
+      <p class="qhelp">Guarde su código de solicitud. Lo necesitará el día de su cita.</p>
+      <div class="code-big">${esc(c.code)}</div>
+      <div class="note" style="font-size:1rem">
+        <b>Cita presencial:</b> ${esc(cap(c.citaTexto))}<br>
+        <b>Lugar:</b> Consultorio Jurídico Gratuito UEES<br>
+        <b>Trámite:</b> ${esc(c.catName)}
+      </div>
+      ${c.reasons.length ? `<div class="alert" style="margin-top:1rem">Su caso fue marcado como prioritario. Si está en peligro inmediato, llame al ECU 911.</div>` : ''}
+      ${c.elegibilidad ? `<div class="warn" style="margin-top:1rem">El Consultorio verificará si su caso califica para el servicio gratuito.</div>` : ''}
+      <h2 style="margin-top:1.5rem">Documentos que debe traer a su cita</h2>
+      <p class="small muted">Según los requisitos del Consultorio y sus respuestas. Traiga todo en un <b>sobre manila</b>.</p>
+      ${c.docs.map(s => `<div class="docsec"><h3>${esc(s.titulo)}</h3><ul class="doclist">${s.items.map(d => `<li><span>${esc(d)}</span></li>`).join('')}</ul></div>`).join('')}
+      <div class="note noprint" style="margin-top:1.25rem">Guarde esta página: pulse <b>Imprimir o guardar PDF</b> o tómele una captura de pantalla.</div>
+      <div class="ivnav noprint">
+        <button class="btn ghost" onclick="window.print()">🖨 Imprimir o guardar PDF</button>
+      </div>
+    </section>`;
+}
+
+if (sb) renderInterview(); else app.innerHTML = SIN_CONFIG;
+</script>
+</body>
+</html>

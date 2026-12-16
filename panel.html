@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portal del estudiante · Consultorio Jurídico UEES</title>
+<link rel="icon" href="logo-uees.png">
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo"><img src="logo-uees.png" alt="UEES"></span>
+    <span><strong>Portal del estudiante</strong><small>Consultorio Jurídico Gratuito · UEES</small></span></div>
+  <nav class="tabs" id="tabs"></nav>
+</header>
+<main id="app"></main>
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="datos.js"></script>
+<script>
+const app = document.getElementById('app');
+const modal = document.getElementById('modal');
+const tabs = document.getElementById('tabs');
+const sb = conectar();
+
+const STATUSES = [
+  {v:'nuevo', l:'Nuevo'}, {v:'revision', l:'En revisión'}, {v:'atendido', l:'Atendido'},
+  {v:'noprocede', l:'No procede'}, {v:'cancelada', l:'Cita cancelada'},
+];
+const statusLabel = v => (STATUSES.find(s => s.v === v) || {}).l || v;
+const DOW = ['lun', 'mar', 'mié', 'jue', 'vie'];
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const ls = {get:k => { try { return localStorage.getItem(k); } catch { return null; } }, set:(k, v) => { try { localStorage.setItem(k, v); } catch {} }};
+
+const P = {user: null, cases: [], bloqueos: [], loaded: false, view: 'casos',
+           group: 'todos', type: '', q: '', status: '', urgent: false, month: null,
+           visto: ls.get('cj_visto') || new Date(0).toISOString(), knownIds: null};
+const now0 = new Date(); P.month = new Date(now0.getFullYear(), now0.getMonth(), 1);
+
+function toast(msg){
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), 3500);
+}
+function handleError(e){
+  console.error(e);
+  if (e && (e.status === 401 || /JWT|token/i.test(e.message || ''))){ logout(); toast('Su sesión terminó. Ingrese otra vez.'); return; }
+  toast('Ocurrió un error. Intente de nuevo.');
+}
+
+/* Convierte una fila de la base en el caso que usa el portal */
+function toCase(row){
+  const d = row.datos || {};
+  const g = partesGye(row.cita_inicio);
+  return {
+    ...d, respuestas: d.respuestas || [], docs: d.docs || [], reasons: d.reasons || [], contact: d.contact || {},
+    id: row.id, code: row.code, cat: row.cat, groupKey: row.group_key, createdAt: row.created_at,
+    status: row.status, priority: row.priority, assigned: row.assigned || '',
+    docsChecked: row.docs_checked || {}, history: row.history || [],
+    cita: {fecha: g.fecha, hora: g.hora, inicio: row.cita_inicio, texto: `${etiquetaDia(g.fecha)} a las ${g.hora}`, cancelada: row.status === 'cancelada'},
+  };
+}
+const isNew = c => c.createdAt > P.visto;
+const nuevos = () => P.cases.filter(isNew);
+
+/* =========================================================
+   Ingreso
+   ========================================================= */
+function renderLogin(err = ''){
+  tabs.innerHTML = '';
+  document.title = 'Portal del estudiante · Consultorio Jurídico UEES';
+  app.innerHTML = `
+    <section class="card" style="max-width:420px;margin:3rem auto">
+      <h1 style="color:var(--uees-dark)">Ingreso al portal</h1>
+      <p class="muted">Acceso exclusivo para practicantes y tutores del Consultorio Jurídico Gratuito.</p>
+      <form id="login">
+        <div class="field"><label for="email">Correo</label><input type="email" id="email" autocomplete="username" required></div>
+        <div class="field"><label for="pass">Contraseña</label><input type="password" id="pass" autocomplete="current-password" required></div>
+        ${err ? `<div class="alert" style="margin-bottom:1rem">${esc(err)}</div>` : ''}
+        <button class="btn" type="submit" id="entrar">Entrar</button>
+      </form>
+    </section>`;
+  document.getElementById('email').focus();
+  document.getElementById('login').addEventListener('submit', async e => {
+    e.preventDefault();
+    document.getElementById('entrar').disabled = true;
+    const {error} = await sb.auth.signInWithPassword({email: document.getElementById('email').value.trim(), password: document.getElementById('pass').value});
+    if (error) return renderLogin('Correo o contraseña incorrectos.');
+    afterLogin();
+  });
+}
+async function afterLogin(){
+  const {data: ok, error} = await sb.rpc('es_personal');
+  if (error || !ok){ await sb.auth.signOut(); return renderLogin('Este correo no está autorizado para el portal. Pida que lo agreguen a la lista del personal.'); }
+  const {data} = await sb.auth.getUser();
+  P.user = data.user;
+  renderTabs();
+  app.innerHTML = '<div class="spinner"></div>';
+  reload();
+}
+async function logout(){ await sb.auth.signOut(); P.user = null; P.cases = []; P.loaded = false; P.knownIds = null; closeModal(); renderLogin(); }
+
+async function reload(silent){
+  const [casos, bloq] = await Promise.all([
+    sb.from('casos').select('*').order('cita_inicio'),
+    sb.from('bloqueos').select('*').order('fecha'),
+  ]);
+  if (casos.error || bloq.error) return handleError(casos.error || bloq.error);
+  const firma = JSON.stringify([casos.data, bloq.data]);
+  if (silent && firma === P.firma) return;  // nada cambió: no se redibuja (no interrumpe al usuario)
+  P.firma = firma;
+  P.cases = casos.data.map(toCase);
+  P.bloqueos = bloq.data;
+  // Aviso cuando llegan casos nuevos mientras el portal está abierto
+  if (P.knownIds){
+    const llegaron = P.cases.filter(c => !P.knownIds.has(c.id));
+    if (llegaron.length) toast(llegaron.length === 1 ? `🔔 Nuevo caso: ${llegaron[0].code} · ${llegaron[0].contact.nombres}` : `🔔 Llegaron ${llegaron.length} casos nuevos`);
+  }
+  P.knownIds = new Set(P.cases.map(c => c.id));
+  P.loaded = true;
+  renderTabs();
+  if (!silent || modal.classList.contains('hidden')) render();
+}
+
+function renderTabs(){
+  const n = nuevos().length;
+  document.title = (n ? `(${n}) ` : '') + 'Portal del estudiante · Consultorio Jurídico UEES';
+  tabs.innerHTML = `
+    <button data-view="casos" class="${P.view === 'casos' ? 'active' : ''}">Casos${n ? `<span class="count">${n}</span>` : ''}</button>
+    <button data-view="calendario" class="${P.view === 'calendario' ? 'active' : ''}">Calendario de citas</button>
+    <button id="t_reload" title="Buscar casos nuevos">⟳ Actualizar</button>
+    <button id="t_out" title="${esc(P.user ? P.user.email : '')}">Salir</button>`;
+  tabs.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { P.view = b.dataset.view; renderTabs(); render(); }));
+  document.getElementById('t_reload').addEventListener('click', () => reload().then(() => toast('Información actualizada')));
+  document.getElementById('t_out').addEventListener('click', logout);
+}
+function render(){ if (!P.loaded) return; P.view === 'calendario' ? renderCalendar() : renderCases(); }
+
+/* =========================================================
+   Casos
+   ========================================================= */
+const citaTime = c => new Date(c.cita.inicio).getTime();
+const isOpen = c => !['atendido', 'noprocede', 'cancelada'].includes(c.status);
+
+function renderCases(){
+  const all = P.cases;
+  const n = f => all.filter(f).length;
+  const groups = P.group === 'todos' ? GROUP_ORDER : [P.group];
+  const types = groups.flatMap(typesOf);
+  const nv = nuevos();
+  app.innerHTML = `
+  <section>
+    ${nv.length ? `<div class="notif"><span>🔔 <b>${nv.length} ${nv.length === 1 ? 'caso nuevo' : 'casos nuevos'}</b> desde su última revisión:
+        ${nv.slice(0, 4).map(c => `<button class="linkbtn" data-id="${esc(c.id)}">${esc(c.code)}</button>`).join(', ')}${nv.length > 4 ? '…' : ''}</span>
+      <button class="btn sm" id="visto">Marcar como vistos</button></div>` : ''}
+    <div class="panel-head">
+      <div><h1>Casos registrados</h1>
+        <p class="muted" style="margin:0">Información llenada por los clientes, agrupada por tipo de trámite.</p></div>
+    </div>
+    <div class="stats">${[
+      ['Total de casos', all.length, ''],
+      ['Nuevos sin revisar', n(c => c.status === 'nuevo'), ''],
+      ['Prioritarios abiertos', n(c => c.priority === 'alta' && isOpen(c)), 'urgent'],
+      ['Citas próximas', n(c => !c.cita.cancelada && citaTime(c) >= Date.now()), ''],
+      ['Atendidos', n(c => c.status === 'atendido'), ''],
+    ].map(([l, v, cls]) => `<div class="stat ${cls}"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
+    <div class="chips">${[{k:'todos', name:'Todos', color:'#6b5a5f', count:all.length},
+      ...GROUP_ORDER.map(k => ({k, name:GROUPS[k].name, color:GROUPS[k].color, count:n(c => c.groupKey === k)}))]
+      .map(c => `<button class="chip ${P.group === c.k ? 'on' : ''}" data-k="${c.k}"><span class="cdot" style="background:${c.color}"></span>${c.name}<span class="n">${c.count}</span></button>`).join('')}</div>
+    <div class="filters">
+      <input type="search" id="fq" placeholder="Buscar por nombre, cédula o código…" value="${esc(P.q)}">
+      <select id="ft"><option value="">Todos los trámites</option>${types.map(t => `<option value="${t}" ${P.type === t ? 'selected' : ''}>${esc(CATS[t].name)} (${n(c => c.cat === t)})</option>`).join('')}</select>
+      <select id="fs"><option value="">Todos los estados</option>${STATUSES.map(s => `<option value="${s.v}" ${P.status === s.v ? 'selected' : ''}>${s.l}</option>`).join('')}</select>
+      <label class="chk" style="align-items:center"><input type="checkbox" id="fu" ${P.urgent ? 'checked' : ''} style="margin:0"> Solo prioritarios</label>
+    </div>
+    <div id="list"></div>
+  </section>`;
+  app.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => { P.group = b.dataset.k; P.type = ''; renderCases(); }));
+  app.querySelectorAll('.notif [data-id]').forEach(b => b.addEventListener('click', () => openCase(b.dataset.id)));
+  document.getElementById('visto')?.addEventListener('click', () => { P.visto = new Date().toISOString(); ls.set('cj_visto', P.visto); renderTabs(); renderCases(); });
+  document.getElementById('fq').addEventListener('input', e => { P.q = e.target.value; renderList(); });
+  document.getElementById('ft').addEventListener('change', e => { P.type = e.target.value; renderList(); });
+  document.getElementById('fs').addEventListener('change', e => { P.status = e.target.value; renderList(); });
+  document.getElementById('fu').addEventListener('change', e => { P.urgent = e.target.checked; renderList(); });
+  renderList();
+}
+
+function renderList(){
+  const list = document.getElementById('list'); if (!list) return;
+  if (!P.cases.length){
+    list.innerHTML = `<div class="card empty"><h3>Todavía no hay casos</h3><p>Cuando un cliente llene el cuestionario, su caso aparecerá aquí.</p></div>`;
+    return;
+  }
+  const q = P.q.trim().toLowerCase();
+  const rows = P.cases.filter(c =>
+    (P.group === 'todos' || c.groupKey === P.group) && (!P.type || c.cat === P.type) &&
+    (!P.status || c.status === P.status) && (!P.urgent || c.priority === 'alta') &&
+    (!q || [c.code, c.contact.nombres, c.contact.cedula].some(x => (x || '').toLowerCase().includes(q)))
+  ).sort((a, b) => (isNew(b) - isNew(a)) || ((b.priority === 'alta' && isOpen(b)) - (a.priority === 'alta' && isOpen(a))) || (isOpen(b) - isOpen(a)) || citaTime(a) - citaTime(b));
+  const groups = P.group === 'todos' ? GROUP_ORDER : [P.group];
+  const html = groups.map(g => {
+    const items = rows.filter(c => c.groupKey === g);
+    if (!items.length) return '';
+    return `<div class="group">
+      <div class="group-h"><span class="catbadge" style="background:${GROUPS[g].color}">${GROUPS[g].letter}</span>
+        <h2>${GROUPS[g].name}</h2><span class="area">${GROUPS[g].area} · ${items.length} ${items.length === 1 ? 'caso' : 'casos'}</span></div>
+      <div class="cases">${items.map(caseRow).join('')}</div></div>`;
+  }).join('');
+  list.innerHTML = html || `<div class="card empty">No hay casos que coincidan con los filtros.</div>`;
+  list.querySelectorAll('.case').forEach(b => b.addEventListener('click', () => openCase(b.dataset.id)));
+}
+
+function docKeys(c){ return c.docs.flatMap((s, si) => s.items.map(t => si + '|' + t)); }
+
+function caseRow(c){
+  const keys = docKeys(c); const got = keys.filter(k => c.docsChecked[k]).length;
+  const color = (GROUPS[c.groupKey] || {}).color || '#999';
+  return `<button class="case" data-id="${esc(c.id)}" style="--c:${color}">
+    <span class="code">${esc(c.code)}</span>
+    <span class="name"><b>${esc(c.contact.nombres)}</b><small>CI ${esc(c.contact.cedula)} · ${esc(c.contact.telefono)}</small></span>
+    <span class="sub">${esc(c.catName)}<small>${c.sub ? esc(c.sub) + ' · ' : ''}${c.assigned ? 'Asignado a ' + esc(c.assigned) : 'Sin asignar'} · Docs ${got}/${keys.length}</small></span>
+    <span class="badges">${isNew(c) ? '<span class="badge b-new">Nuevo</span>' : ''}${c.priority === 'alta' ? '<span class="badge b-urgent">Prioritario</span>' : ''}${c.elegibilidad ? '<span class="badge b-elig">Verificar elegibilidad</span>' : ''}<span class="badge st-${c.status}">${statusLabel(c.status)}</span></span>
+    <span class="date"><b style="${c.cita.cancelada ? 'text-decoration:line-through' : ''}">${esc(cap(c.cita.texto.replace(' a las ', ' · ')))}</b>Registrado ${fmtDate(c.createdAt)}</span>
+  </button>`;
+}
+
+/* =========================================================
+   Calendario de citas (propio, sin Google)
+   ========================================================= */
+function renderCalendar(){
+  const m = P.month;
+  const first = new Date(m.getFullYear(), m.getMonth(), 1);
+  const last = new Date(m.getFullYear(), m.getMonth() + 1, 0);
+  const start = new Date(first); start.setDate(first.getDate() - ((first.getDay() + 6) % 7)); // lunes
+  const byDay = {};
+  P.cases.filter(c => !c.cita.cancelada).forEach(c => (byDay[c.cita.fecha] = byDay[c.cita.fecha] || []).push(c));
+  Object.values(byDay).forEach(l => l.sort((a, b) => a.cita.hora.localeCompare(b.cita.hora)));
+  const blq = {};
+  P.bloqueos.forEach(b => (blq[b.fecha] = blq[b.fecha] || []).push(b));
+  const today = ymd(new Date());
+  let cells = '';
+  for (let w = new Date(start); w <= last; w.setDate(w.getDate() + 7)){
+    for (let k = 0; k < 5; k++){
+      const d = new Date(w); d.setDate(w.getDate() + k);
+      const key = ymd(d);
+      const evs = byDay[key] || [];
+      const bl = blq[key] || [];
+      cells += `<div class="cell ${d.getMonth() !== m.getMonth() ? 'out' : ''} ${key === today ? 'today' : ''} ${bl.some(b => !b.hora) ? 'blocked' : ''}">
+        <span class="dnum">${d.getDate()}</span>${key > today ? `<button class="addblk" data-blk="${key}" title="Bloquear día u hora">+ bloquear</button>` : ''}
+        ${bl.map(b => `<div class="blk"><span>⛔ ${b.hora ? esc(b.hora) : 'Todo el día'}${b.motivo ? ' · ' + esc(b.motivo) : ''}</span><button data-unblk="${esc(b.id)}" title="Quitar bloqueo">✕</button></div>`).join('')}
+        ${evs.map(c => `<button class="ev ${c.priority === 'alta' ? 'urg' : ''} ${isOpen(c) ? '' : 'done'}" data-id="${esc(c.id)}" style="--c:${(GROUPS[c.groupKey] || {}).color}" title="${esc(c.catName)}">
+          <b>${esc(c.cita.hora)} · ${esc(c.contact.nombres.split(' ').slice(0, 2).join(' '))}</b>${esc(c.code)}</button>`).join('')}
+      </div>`;
+    }
+  }
+  const upcoming = P.cases.filter(c => !c.cita.cancelada && citaTime(c) >= Date.now() - 36e5).sort((a, b) => citaTime(a) - citaTime(b)).slice(0, 10);
+  app.innerHTML = `
+    <section>
+      <div class="cal-head">
+        <h2>${esc(cap(m.toLocaleDateString('es-EC', {month:'long', year:'numeric'})))}</h2>
+        <div class="actions">
+          <button class="btn ghost sm" id="c_prev">‹ Anterior</button>
+          <button class="btn ghost sm" id="c_today">Hoy</button>
+          <button class="btn ghost sm" id="c_next">Siguiente ›</button>
+        </div>
+      </div>
+      <div class="cal">${DOW.map(d => `<div class="dh">${d}</div>`).join('')}${cells}</div>
+      <p class="small muted" style="margin-top:.5rem">Atención presencial de lunes a viernes, 08:00–12:00 y 13:00–17:00. Las citas en rojo son prioritarias.
+        Use “+ bloquear” para cerrar un día u hora (feriados, reuniones): los clientes dejarán de verlos.</p>
+      <h2 style="margin-top:1.75rem;color:var(--uees-dark)">Próximas citas</h2>
+      <div class="upcoming">${upcoming.length ? upcoming.map(caseRow).join('') : '<div class="card empty">No hay citas próximas.</div>'}</div>
+    </section>`;
+  document.getElementById('c_prev').addEventListener('click', () => { P.month = new Date(m.getFullYear(), m.getMonth() - 1, 1); renderCalendar(); });
+  document.getElementById('c_next').addEventListener('click', () => { P.month = new Date(m.getFullYear(), m.getMonth() + 1, 1); renderCalendar(); });
+  document.getElementById('c_today').addEventListener('click', () => { const t = new Date(); P.month = new Date(t.getFullYear(), t.getMonth(), 1); renderCalendar(); });
+  app.querySelectorAll('[data-id]').forEach(b => b.addEventListener('click', () => openCase(b.dataset.id)));
+  app.querySelectorAll('[data-blk]').forEach(b => b.addEventListener('click', () => openBlock(b.dataset.blk)));
+  app.querySelectorAll('[data-unblk]').forEach(b => b.addEventListener('click', async () => {
+    if (!confirm('¿Quitar este bloqueo? Ese horario volverá a estar disponible para los clientes.')) return;
+    const {error} = await sb.from('bloqueos').delete().eq('id', b.dataset.unblk);
+    if (error) return handleError(error);
+    toast('Bloqueo eliminado'); reload();
+  }));
+}
+
+function openBlock(fecha){
+  const ocupadas = new Set(P.cases.filter(c => !c.cita.cancelada && c.cita.fecha === fecha).map(c => c.cita.hora));
+  modal.innerHTML = `
+    <div class="sheet" style="max-width:460px">
+      <div class="sheet-h"><div><div class="small muted">Bloquear horario</div><h2 style="margin:0">${esc(cap(etiquetaDia(fecha)))}</h2></div><button class="x" id="mx">×</button></div>
+      <div style="padding:1.5rem">
+        <div class="field"><label for="b_hora">¿Qué desea bloquear?</label>
+          <select id="b_hora"><option value="">Todo el día</option>${HORARIO.HORAS.map(h => `<option value="${h}" ${ocupadas.has(h) ? 'disabled' : ''}>${h}${ocupadas.has(h) ? ' (ya tiene cita)' : ''}</option>`).join('')}</select></div>
+        <div class="field"><label for="b_motivo">Motivo (opcional)</label><input type="text" id="b_motivo" maxlength="120" placeholder="Ej. Feriado, reunión de tutores"></div>
+        ${ocupadas.size ? `<div class="warn small" style="margin-bottom:1rem">Este día ya tiene ${ocupadas.size} cita(s). Bloquear el día no cancela esas citas.</div>` : ''}
+        <button class="btn" id="b_ok">Bloquear</button>
+      </div>
+    </div>`;
+  modal.classList.remove('hidden');
+  document.getElementById('mx').addEventListener('click', closeModal);
+  document.getElementById('b_ok').addEventListener('click', async () => {
+    const hora = document.getElementById('b_hora').value || null;
+    const {error} = await sb.from('bloqueos').insert({fecha, hora, motivo: document.getElementById('b_motivo').value.trim()});
+    if (error) return handleError(error);
+    closeModal(); toast('Horario bloqueado'); reload();
+  });
+}
+
+/* =========================================================
+   Detalle de un caso
+   ========================================================= */
+async function change(id, fn, logText, msg){
+  const c = P.cases.find(x => x.id === id); if (!c) return;
+  const sheet = modal.querySelector('.sheet'); if (sheet) sheet.classList.add('busy');
+  const upd = {status: c.status, priority: c.priority, assigned: c.assigned, docs_checked: {...c.docsChecked}, history: [...c.history]};
+  fn(upd);
+  if (logText) upd.history.push({at: new Date().toISOString(), text: logText, by: P.user ? P.user.email : ''});
+  const {data, error} = await sb.from('casos').update(upd).eq('id', id).select().single();
+  if (error){ if (sheet) sheet.classList.remove('busy'); return handleError(error); }
+  const i = P.cases.findIndex(x => x.id === id); P.cases[i] = toCase(data);
+  if (!modal.classList.contains('hidden')){ const y = modal.scrollTop; openCase(id); modal.scrollTop = y; }
+  if (P.view === 'casos') renderList(); else renderCalendar();
+  if (msg) toast(msg);
+}
+
+function openCase(id){
+  const c = P.cases.find(x => x.id === id); if (!c) return closeModal();
+  const color = (GROUPS[c.groupKey] || {}).color || '#831335';
+  const keys = docKeys(c); const got = keys.filter(k => c.docsChecked[k]).length;
+  modal.innerHTML = `
+  <div class="sheet">
+    <div class="sheet-h" style="--c:${color}">
+      <div>
+        <div class="small muted">${esc(c.area)} · ${esc(c.groupName)}</div>
+        <h2 style="margin:0">${esc(c.code)} · ${esc(c.catName)}</h2>
+        <div style="margin-top:.35rem;justify-content:flex-start" class="badges">
+          ${c.sub ? `<span class="badge" style="background:${color};color:#fff">${esc(c.sub)}</span>` : ''}
+          ${c.priority === 'alta' ? '<span class="badge b-urgent">Prioritario</span>' : ''}
+          ${c.elegibilidad ? '<span class="badge b-elig">Verificar elegibilidad</span>' : ''}
+          <span class="badge st-${c.status}">${statusLabel(c.status)}</span>
+        </div>
+      </div>
+      <button class="x" id="mx" aria-label="Cerrar">×</button>
+    </div>
+    <div class="sheet-b">
+      <div>
+        ${c.reasons.length ? `<div class="alert" style="margin-bottom:1rem"><b>Alertas:</b> ${esc(c.reasons.join('; '))}</div>` : ''}
+        <section><h3>Cita presencial</h3>
+          <p style="margin:0;font-weight:600;${c.cita.cancelada ? 'text-decoration:line-through' : ''}">${esc(cap(c.cita.texto))}</p>
+          ${c.cita.cancelada ? '<p class="small muted">Cita cancelada: el horario quedó libre.</p>' : ''}
+        </section>
+        <section><h3>Datos personales del cliente</h3>
+          <dl class="kv">
+            <dt>Nombres completos</dt><dd>${esc(c.contact.nombres)}</dd>
+            <dt>Cédula</dt><dd>${esc(c.contact.cedula)}</dd>
+            <dt>Celular</dt><dd>${esc(c.contact.telefono)}</dd>
+            <dt>Dirección</dt><dd>${esc(c.contact.direccion)}${c.contact.ciudad ? ', ' + esc(c.contact.ciudad) : ''}</dd>
+            <dt>Correo</dt><dd>${esc(c.contact.correo || '—')}</dd>
+            <dt>Registrado</dt><dd>${fmtDateTime(c.createdAt)}</dd>
+          </dl></section>
+        <section><h3>Respuestas del cuestionario</h3>
+          <dl class="kv">${c.respuestas.map(x => `<dt>${esc(x.p)}</dt><dd>${esc(x.r)}</dd>`).join('')}</dl></section>
+        <section><h3>Relato del cliente</h3>
+          ${c.relato ? `<div class="relato">${esc(c.relato)}</div>` : '<p class="muted small">El cliente no escribió un relato.</p>'}</section>
+        <section><h3>Requisitos (${got}/${keys.length} recibidos)</h3>
+          ${c.docs.map((s, si) => `<h4>${esc(s.titulo)}</h4><ul class="docchk">${s.items.map(t => { const k = si + '|' + t;
+            return `<li><label><input type="checkbox" data-doc="${esc(k)}" ${c.docsChecked[k] ? 'checked' : ''}><span class="${c.docsChecked[k] ? 'done' : ''}">${esc(t)}</span></label></li>`; }).join('')}</ul>`).join('')}
+        </section>
+      </div>
+      <div>
+        <div class="mgmt">
+          <h3>Gestión del caso</h3>
+          <div class="field"><label for="m_status">Estado</label>
+            <select id="m_status" ${c.status === 'cancelada' ? 'disabled' : ''}>${STATUSES.filter(s => s.v !== 'cancelada' || c.status === 'cancelada').map(s => `<option value="${s.v}" ${c.status === s.v ? 'selected' : ''}>${s.l}</option>`).join('')}</select></div>
+          <div class="field"><label for="m_prio">Prioridad</label>
+            <select id="m_prio"><option value="normal" ${c.priority !== 'alta' ? 'selected' : ''}>Normal</option><option value="alta" ${c.priority === 'alta' ? 'selected' : ''}>Prioritario</option></select></div>
+          <div class="field"><label for="m_asig">Practicante asignado</label>
+            <input type="text" id="m_asig" value="${esc(c.assigned)}" placeholder="Nombre del practicante" maxlength="120"></div>
+          <div class="field"><label for="m_note">Nota interna</label>
+            <textarea id="m_note" style="min-height:80px" maxlength="1000" placeholder="Observaciones del practicante o tutor…"></textarea>
+            <button class="btn sm" id="m_addnote" style="align-self:flex-start">Agregar nota</button></div>
+          ${!c.cita.cancelada ? '<button class="btn ghost sm danger" id="m_cancel">Cancelar cita y liberar horario</button>' : ''}
+          <h3 style="margin-top:1.25rem">Historial</h3>
+          <ul class="hist">${[...c.history].reverse().map(h => `<li class="${h.note ? 'note-item' : ''}"><time>${fmtDateTime(h.at)}${h.by ? ' · ' + esc(h.by) : ''}</time>${esc(h.text)}</li>`).join('')}</ul>
+        </div>
+        <p class="small muted" style="margin-top:1rem">La clasificación es automática y referencial. El practicante y el tutor deciden si el caso procede.</p>
+      </div>
+    </div>
+  </div>`;
+  modal.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+
+  document.getElementById('mx').addEventListener('click', closeModal);
+  document.getElementById('m_status').addEventListener('change', e => { const v = e.target.value; change(id, u => u.status = v, 'Estado cambiado a: ' + statusLabel(v), 'Estado actualizado'); });
+  document.getElementById('m_prio').addEventListener('change', e => { const v = e.target.value; change(id, u => u.priority = v, 'Prioridad: ' + (v === 'alta' ? 'Prioritario' : 'Normal'), 'Prioridad actualizada'); });
+  document.getElementById('m_asig').addEventListener('change', e => { const v = e.target.value.trim(); change(id, u => u.assigned = v, v ? 'Asignado a: ' + v : 'Se quitó la asignación', 'Practicante asignado'); });
+  document.getElementById('m_addnote').addEventListener('click', () => {
+    const t = document.getElementById('m_note').value.trim();
+    if (t) change(id, u => u.history.push({at: new Date().toISOString(), text: 'Nota: ' + t, note: true, by: P.user ? P.user.email : ''}), null, 'Nota agregada');
+  });
+  document.getElementById('m_cancel')?.addEventListener('click', () => {
+    if (confirm(`¿Cancelar la cita de ${c.contact.nombres} (${c.cita.texto})? El horario quedará libre para otros clientes.`))
+      change(id, u => u.status = 'cancelada', 'Cita cancelada: el horario quedó libre', 'Cita cancelada');
+  });
+  modal.querySelectorAll('[data-doc]').forEach(cb => cb.addEventListener('change', () =>
+    change(id, u => { if (cb.checked) u.docs_checked[cb.dataset.doc] = true; else delete u.docs_checked[cb.dataset.doc]; })));
+}
+
+function closeModal(){
+  if (modal.classList.contains('hidden')) return;
+  modal.classList.add('hidden'); modal.innerHTML = ''; document.body.style.overflow = '';
+}
+modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+/* Buscar casos nuevos cada minuto */
+setInterval(() => { if (P.user && P.loaded && modal.classList.contains('hidden')) reload(true); }, 60000);
+
+/* Inicio */
+if (!sb) app.innerHTML = SIN_CONFIG;
+else sb.auth.getSession().then(({data}) => data.session ? afterLogin() : renderLogin());
+</script>
+</body>
+</html>
