@@ -16,9 +16,9 @@ const CONSULTORIO = {
   direccion:  'Av. 9 de Octubre 1318, Guayaquil',
   referencia: '',   // Ej. 'Frente a ...'
   mapa:       'https://maps.google.com/?cid=9362664977313542455',
-  telefono:   '',   // Ej. '04 000 0000'
+  telefono:   '099 440 4109',
   whatsapp:   '',   // Solo números con código de país, ej. '593990000000'
-  correo:     '',   // Correo para ejercer derechos de protección de datos
+  correo:     'consultoriojuridico@uees.edu.ec',   // Para ejercer derechos de protección de datos
 };
 const DIAS_ES =['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const MESES_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
