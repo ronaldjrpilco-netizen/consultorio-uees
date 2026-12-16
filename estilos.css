@@ -204,3 +204,8 @@
     body{background:#fff}
     .card{box-shadow:none;border:0}
   }
+
+/* Dictado por voz en el relato */
+.dictado{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;margin-bottom:.75rem}
+.mic.on{background:var(--uees);color:#fff;border-color:var(--uees);animation:micpulse 1.4s ease-in-out infinite}
+@keyframes micpulse{0%,100%{box-shadow:0 0 0 0 rgba(131,19,53,.45)}50%{box-shadow:0 0 0 8px rgba(131,19,53,0)}}

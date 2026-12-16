@@ -104,7 +104,48 @@ function loadSlots(){
   });
 }
 
+/* Dictado por voz (reconocimiento del navegador; no se guarda ningún audio) */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let dict = null;
+function stopDictado(){ if (dict){ const d = dict; dict = null; try { d.stop(); } catch {} } }
+function startDictado(){
+  const rel = document.getElementById('relato'), btn = document.getElementById('mic'), st = document.getElementById('micst');
+  const rec = new SR();
+  rec.lang = 'es-EC'; rec.continuous = true; rec.interimResults = true;
+  let fallo = false;
+  // Une el texto ya escrito (IV.relato) con lo dictado
+  const unir = (txt) => (IV.relato && txt ? IV.relato.replace(/\s*$/, ' ') : IV.relato) + txt;
+  const mostrar = (v) => { rel.value = v.slice(0, 2000); document.getElementById('cnt').textContent = rel.value.length; };
+  rec.onresult = e => {
+    let fin = '', tmp = '';
+    for (let k = e.resultIndex; k < e.results.length; k++){
+      const t = e.results[k][0].transcript;
+      if (e.results[k].isFinal) fin += t; else tmp += t;
+    }
+    if (fin.trim()) IV.relato = unir(fin.trim()).slice(0, 2000);  // lo confirmado queda guardado
+    mostrar(unir(tmp.trim()));                                    // lo provisional solo se muestra
+  };
+  rec.onerror = e => {
+    fallo = true;
+    st.textContent = e.error === 'not-allowed' || e.error === 'service-not-allowed'
+      ? 'No se dio permiso para usar el micrófono. Puede escribir su relato.'
+      : e.error === 'no-speech' ? 'No se escuchó nada. Pulse el botón e intente de nuevo.'
+      : 'El dictado se detuvo. Puede intentarlo otra vez o escribir.';
+  };
+  rec.onend = () => {
+    if (dict === rec) dict = null;
+    if (document.body.contains(rel)) mostrar(IV.relato);
+    btn.classList.remove('on'); btn.innerHTML = '🎤 Dictar por voz';
+    if (!fallo) st.textContent = 'Listo. Revise el texto y corríjalo si hace falta.';
+  };
+  dict = rec;
+  try { rec.start(); } catch { dict = null; return; }
+  btn.classList.add('on'); btn.innerHTML = '⏹ Detener dictado';
+  st.textContent = 'Escuchando… hable con claridad. Puede corregir el texto después.';
+}
+
 function renderInterview(){
+  stopDictado();
   if (IV.done) return renderConfirmation();
   const list = screens();
   let i = list.indexOf(IV.cur);
@@ -175,7 +216,9 @@ function renderInterview(){
   }
   else if (id === 'relato'){
     body = `<div class="qlabel">Cuéntenos brevemente su situación</div>
-      <p class="qhelp">Opcional. Escriba con sus propias palabras lo que considere importante. No incluya contraseñas ni datos bancarios.</p>
+      <p class="qhelp">Opcional. ${SR ? 'Escriba o dicte' : 'Escriba'} con sus propias palabras lo que considere importante. No incluya contraseñas ni datos bancarios.</p>
+      ${SR ? `<div class="dictado"><button type="button" class="btn ghost sm mic" id="mic">🎤 Dictar por voz</button>
+        <span class="small muted" id="micst">Pulse el botón y cuente su situación hablando; el texto se escribirá solo.</span></div>` : ''}
       <textarea id="relato" maxlength="2000" placeholder="Ej. Nos separamos hace un año y él dejó de aportar para los gastos de los niños…">${esc(IV.relato)}</textarea>
       <div class="small muted" style="text-align:right"><span id="cnt">${IV.relato.length}</span>/2000</div>`;
   }
@@ -273,7 +316,8 @@ function bindInterview(id){
   });
 
   const rel = document.getElementById('relato');
-  rel?.addEventListener('input', () => { IV.relato = rel.value; document.getElementById('cnt').textContent = rel.value.length; });
+  rel?.addEventListener('input', () => { stopDictado(); IV.relato = rel.value; document.getElementById('cnt').textContent = rel.value.length; });
+  document.getElementById('mic')?.addEventListener('click', () => { if (dict) stopDictado(); else startDictado(); });
 
   app.querySelectorAll('[data-day]').forEach(b => b.addEventListener('click', () => { IV.selDay = b.dataset.day; renderInterview(); }));
   app.querySelectorAll('[data-hour]').forEach(b => b.addEventListener('click', () => {
