@@ -77,8 +77,37 @@ function go(delta){
 function optionList(name, options, value){
   return `<div class="options" role="radiogroup">${options.map(o => `
     <button type="button" class="opt ${value === o.v ? 'sel' : ''}" role="radio" aria-checked="${value === o.v}" data-name="${name}" data-v="${esc(o.v)}">
-      ${o.badge || '<span class="dot"></span>'}<span><b>${esc(o.l)}</b>${o.d ? `<small>${esc(o.d)}</small>` : ''}</span>
+      ${o.badge || '<span class="dot"></span>'}<span><b>${marcar(esc(o.l))}</b>${o.d ? `<small>${marcar(esc(o.d))}</small>` : ''}</span>
     </button>`).join('')}</div>`;
+}
+
+/* Al tocar una palabra subrayada se abre su explicación (y no se elige la opción) */
+app.addEventListener('click', e => {
+  const t = e.target.closest('.term[data-term]'); if (!t) return;
+  e.preventDefault(); e.stopPropagation();
+  const box = t.closest('li')?.querySelector('details.docinfo') || app.querySelector(`.glosario details[data-g="${t.dataset.term}"]`);
+  if (!box) return;
+  box.open = true; box.classList.remove('flash'); void box.offsetWidth; box.classList.add('flash');
+  box.scrollIntoView({behavior: 'smooth', block: 'center'});
+}, true);
+
+/* Un documento de la lista, con su explicación desplegable */
+function docItem(d){
+  const uso = usoDoc(d), ts = terminosEn(d);
+  return `<li><span>${marcar(esc(d))}
+    ${uso || ts.length ? `<details class="docinfo"><summary>¿Qué es y para qué sirve?</summary>
+      ${uso ? `<p>${esc(uso)}</p>` : ''}${ts.map(g => `<p><b>${esc(g.k)}:</b> ${esc(g.t)}</p>`).join('')}</details>` : ''}</span></li>`;
+}
+
+/* Ayudas en lenguaje sencillo */
+function infoBox(titulo, texto, abierto){
+  return texto ? `<details class="info" ${abierto ? 'open' : ''}><summary>${titulo}</summary><p>${marcar(esc(texto))}</p></details>` : '';
+}
+function glosario(...textos){
+  const ts = terminosEn(...textos);
+  if (!ts.length) return '';
+  return `<div class="glosario"><div class="g-h">📖 ¿No entiende alguna palabra? Tóquela para ver qué significa:</div>
+    ${ts.map(g => `<details data-g="${GLOSARIO.indexOf(g)}"><summary>${esc(g.k)}</summary><p>${esc(g.t)}</p></details>`).join('')}</div>`;
 }
 
 function loadSlots(){
@@ -161,6 +190,7 @@ function renderInterview(){
         Atendemos casos de <b>familia, niñez y adolescencia</b>: divorcios, unión de hecho, pensión de alimentos, tenencia, visitas, patria potestad y curador especial.
         El servicio es gratuito y está dirigido a <b>personas de bajos recursos y grupos de atención prioritaria</b>.
       </div>
+      <div class="note" style="margin-bottom:1rem">📖 No necesita saber de leyes. Si ve una palabra <span class="term">subrayada</span>, tóquela y le explicaremos qué significa con palabras sencillas.</div>
       <label class="chk"><input type="checkbox" id="consent" ${IV.consent ? 'checked' : ''}>
         <span>Autorizo el uso de mis datos personales únicamente para que el Consultorio Jurídico Gratuito de la UEES revise y atienda mi caso.</span></label>`;
   }
@@ -169,13 +199,16 @@ function renderInterview(){
     opts.push({v:'otro', l:'Otro tema', d:'Mi consulta no es sobre ninguno de estos temas.', badge:'<span class="catbadge" style="background:#a99ca0">?</span>'});
     body = `<div class="qlabel">¿En qué podemos ayudarle?</div>
       <p class="qhelp">Elija la opción que más se parezca a su situación.</p>
-      ${optionList('group', opts, IV.group)}`;
+      ${optionList('group', opts, IV.group)}
+      ${glosario(...opts.flatMap(o => [o.l, o.d]))}`;
   }
   else if (id === 'tipo'){
     const opts = typesOf(IV.group).map(k => ({v:k, l:CATS[k].name, d:CATS[k].desc}));
     body = `<div class="qlabel">${esc(GROUPS[IV.group].name)}: ¿cuál es su caso?</div>
-      <p class="qhelp">Elija el trámite que corresponde a su situación.</p>
-      ${optionList('tipo', opts, IV.cat)}`;
+      <p class="qhelp">Elija el trámite que corresponde a su situación. Al elegir uno, verá una explicación sencilla de qué se trata.</p>
+      ${optionList('tipo', opts, IV.cat)}
+      ${IV.cat ? infoBox(`ℹ️ ¿Qué es «${esc(CATS[IV.cat].name)}»?`, CATS[IV.cat].info, true) : ''}
+      ${glosario(...opts.flatMap(o => [o.l, o.d]), IV.cat && CATS[IV.cat].info)}`;
   }
   else if (id === 'fuera'){
     body = `<div class="qlabel">Por este medio no recibimos ese tipo de casos</div>
@@ -190,9 +223,11 @@ function renderInterview(){
     else if (q.type === 'date') input = `<input type="date" id="qin" value="${esc(v)}" max="${todayStr()}">`;
     else input = `<input type="text" id="qin" maxlength="200" value="${esc(v)}" placeholder="${esc(q.placeholder || '')}">`;
     const note = q.note ? q.note(IV.a) : '';
-    body = `<div class="qlabel">${esc(q.label)}</div>
-      ${q.help ? `<p class="qhelp">${esc(q.help)}</p>` : '<div style="height:1rem"></div>'}
-      ${input}${note ? `<div style="margin-top:1rem">${note}</div>` : ''}`;
+    body = `<div class="qlabel">${marcar(esc(q.label))}</div>
+      ${q.help ? `<p class="qhelp">${marcar(esc(q.help))}</p>` : '<div style="height:1rem"></div>'}
+      ${input}${note ? `<div style="margin-top:1rem">${note}</div>` : ''}
+      ${infoBox('ℹ️ ¿Por qué le preguntamos esto?', q.info)}
+      ${glosario(q.label, q.help, q.info, ...(q.options || []).flatMap(o => [o.l, o.d]))}`;
   }
   else if (id === 'datos'){
     const c = IV.contact, e = IV.touched ? contactErrors() : {};
@@ -390,7 +425,7 @@ function renderConfirmation(){
       ${c.elegibilidad ? `<div class="warn" style="margin-top:1rem">El Consultorio verificará si su caso califica para el servicio gratuito.</div>` : ''}
       <h2 style="margin-top:1.5rem">Documentos que debe traer a su cita</h2>
       <p class="small muted">Según los requisitos del Consultorio y sus respuestas. Traiga todo en un <b>sobre manila</b>.</p>
-      ${c.docs.map(s => `<div class="docsec"><h3>${esc(s.titulo)}</h3><ul class="doclist">${s.items.map(d => `<li><span>${esc(d)}</span></li>`).join('')}</ul></div>`).join('')}
+      ${c.docs.map(s => `<div class="docsec"><h3>${esc(s.titulo)}</h3><ul class="doclist">${s.items.map(docItem).join('')}</ul></div>`).join('')}
       <div class="note noprint" style="margin-top:1.25rem">Guarde esta página: pulse <b>Imprimir o guardar PDF</b> o tómele una captura de pantalla.</div>
       <div class="ivnav noprint">
         <button class="btn ghost" onclick="window.print()">🖨 Imprimir o guardar PDF</button>

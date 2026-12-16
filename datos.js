@@ -77,13 +77,23 @@ const GRATUITO = a => [
 ];
 
 /* Preguntas reutilizables */
-const qHijos = (label = '¿Tienen hijos/as?') => ({id:'hijos', type:'choice', label,
-  options:[{v:'menores', l:'Sí, al menos uno es menor de edad'}, {v:'mayores', l:'Sí, todos son mayores de edad'}, {v:'no', l:'No'}]});
-const qAlimFijados = {id:'alim_fijados', type:'choice', label:'¿Ya existe una pensión de alimentos fijada para los hijos/as?', showIf:a => a.hijos === 'menores', options:YN};
-const qViven = {id:'hijos_viven', type:'choice', label:'¿Los hijos/as viven con usted?', showIf:a => a.hijos === 'menores' && a.alim_fijados === 'no', options:YN};
-const qBienes = {id:'bienes', type:'choice', label:'¿Adquirieron bienes juntos? (casa, terreno, vehículo)', options:YNN};
+/* hijos en común: solo los hijos/as que tuvieron juntos las dos personas del trámite */
+const qHijos = (pareja = 'su cónyuge') => ({id:'hijos', type:'choice',
+  label:`¿Usted y ${pareja} tienen hijos/as en común?`,
+  help:`Cuente solo los hijos/as que tuvieron juntos, usted y ${pareja}. Si alguno de los dos tiene hijos/as con otra persona, no los cuente aquí.`,
+  info:'Si tienen hijos/as menores de edad, el juez también debe decidir con quién vivirán, cuánto será la pensión de alimentos y cómo serán las visitas. Por eso, según su respuesta, le pediremos algunos documentos más (por ejemplo, las partidas de nacimiento).',
+  options:[{v:'menores', l:'Sí, y al menos uno es menor de edad', d:'Al menos uno de los hijos/as en común tiene menos de 18 años.'},
+           {v:'mayores', l:'Sí, pero todos son mayores de edad', d:'Todos los hijos/as en común tienen 18 años o más.'},
+           {v:'no', l:'No tenemos hijos/as en común', d:'No tuvimos hijos/as juntos (aunque alguno tenga hijos/as con otra persona).'}]});
+const qAlimFijados = {id:'alim_fijados', type:'choice', label:'¿Un juez ya fijó una pensión de alimentos para esos hijos/as?', showIf:a => a.hijos === 'menores',
+  info:'Si ya existe una pensión aprobada por un juez, se mantiene. Si todavía no existe, se debe acordar o pedir dentro de este trámite.', options:YNN};
+const qViven = {id:'hijos_viven', type:'choice', label:'¿Los hijos/as viven con usted?', showIf:a => a.hijos === 'menores' && a.alim_fijados !== 'si',
+  info:'La persona que vive con los hijos/as es quien recibe la pensión de alimentos. Por eso, si viven con usted, le pediremos un certificado de su cuenta bancaria, donde se depositará el dinero.', options:YN};
+const qBienes = {id:'bienes', type:'choice', label:'¿Compraron bienes juntos mientras estuvieron casados o unidos? (casa, terreno, vehículo)',
+  info:'Lo que se compra durante el matrimonio o la unión de hecho, por lo general, pertenece a los dos y luego se debe repartir. Si tienen bienes, le pediremos los documentos que lo prueben (escrituras, matrícula del vehículo, etc.).', options:YNN};
 const qDir = (who = 'la persona a quien va a demandar') => ({id:'dir', type:'choice', label:`¿Conoce la dirección exacta donde vive ${who}?`,
-  help:'Es necesaria para citar (notificar) a la otra parte. Si no la conoce, le indicaremos qué solicitudes debe hacer.', options:YN});
+  help:'La necesitamos para que el juzgado le avise oficialmente de la demanda (citación).',
+  info:'Si conoce la dirección, solo le pediremos un croquis y fotos de la casa. Si no la conoce, no se preocupe: le indicaremos qué solicitudes debe hacer a algunas instituciones para buscarla, y si no aparece, se le avisa por la prensa.', options:YN});
 const qNumHijos = {id:'hijos_num', type:'number', label:'¿Cuántos hijos/as están involucrados?', min:1, max:20};
 const qEdades = {id:'hijos_edades', type:'text', label:'¿Qué edades tienen?', placeholder:'Ej. 4 y 9 años'};
 
@@ -100,7 +110,8 @@ const CATS = {
   divorcio_mutuo: {
     group:'divorcio', name:'Divorcio por mutuo consentimiento', prefix:'DMC',
     desc:'Ambos cónyuges estamos de acuerdo en divorciarnos.',
-    questions:[qHijos(), qAlimFijados, qViven, qBienes],
+    info:'Los dos esposos están de acuerdo en terminar el matrimonio y en cómo quedarán los hijos/as y los bienes. Es el trámite más rápido y sencillo.',
+    questions:[qHijos('su cónyuge'), qAlimFijados, qViven, qBienes],
     docs:a => [
       'Copia de cédula y certificado de votación, a color, de ambos cónyuges',
       'Acta de matrimonio actualizada (original)',
@@ -113,11 +124,13 @@ const CATS = {
   divorcio_litigioso: {
     group:'divorcio', name:'Divorcio contencioso (litigioso)', prefix:'DLT',
     desc:'Quiero divorciarme, pero mi cónyuge no está de acuerdo.',
+    info:'Usted quiere divorciarse, pero su esposo/a no acepta o no se puede llegar a un acuerdo. Un juez decide después de escuchar a los dos y de revisar las pruebas (por ejemplo, testigos).',
     questions:[
       {id:'causal', type:'choice', label:'¿Cuál es la situación principal?', help:'Elija la que mejor describa su caso. Un practicante lo revisará con usted.',
        options:[{v:'abandono', l:'Abandono del hogar'}, {v:'violencia', l:'Violencia o maltrato'}, {v:'infidelidad', l:'Infidelidad'}, {v:'otra', l:'Otra situación / prefiero explicarlo'}]},
-      qHijos(),
-      {id:'hijos_fuera', type:'choice', label:'¿Tiene hijos/as fuera del matrimonio?', options:YN},
+      qHijos('su cónyuge'),
+      {id:'hijos_fuera', type:'choice', label:'¿Usted o su cónyuge tienen hijos/as con otra persona (fuera del matrimonio)?',
+       help:'Son hijos/as que no son de los dos, sino de uno de ustedes con otra pareja.', options:YN},
       qAlimFijados, qViven, qDir('su cónyuge'),
     ],
     docs:a => [
@@ -135,9 +148,10 @@ const CATS = {
   union_disolucion: {
     group:'union', name:'Disolución de unión de hecho', prefix:'UHD',
     desc:'Quiero terminar legalmente una unión de hecho registrada.',
+    info:'La unión de hecho es cuando dos personas viven juntas como pareja sin estar casadas. Si la unión está inscrita, para terminarla de forma legal hay que hacer este trámite, parecido a un divorcio.',
     questions:[
       {id:'reg', type:'choice', label:'¿La unión de hecho está registrada (Registro Civil o notaría)?', help:'Para disolverla se necesita el acta de registro.', options:YNN},
-      qHijos(), qAlimFijados, qViven, qBienes,
+      qHijos('su conviviente'), qAlimFijados, qViven, qBienes,
     ],
     docs:a => [
       'Copia de cédula y certificado de votación, a color, de ambos convivientes',
@@ -151,10 +165,11 @@ const CATS = {
   union_postmortem: {
     group:'union', name:'Declaratoria de unión de hecho post mortem', prefix:'UHP',
     desc:'Mi pareja falleció y necesito que se reconozca nuestra unión de hecho.',
+    info:'«Post mortem» significa «después de la muerte». Si su pareja falleció y no estaban casados, puede pedir que un juez reconozca que vivieron juntos como pareja. Esto sirve, por ejemplo, para heredar o cobrar beneficios.',
     questions:[
       {id:'fallec', type:'date', label:'¿En qué fecha falleció su pareja?'},
       {id:'anios', type:'number', label:'¿Cuántos años vivieron juntos?', min:0, max:80},
-      qHijos('¿Tuvieron hijos/as?'),
+      qHijos('su pareja fallecida'),
       {id:'menores_tenencia', type:'choice', label:'¿Los hijos/as menores de edad están bajo su cuidado?', showIf:a => a.hijos === 'menores', options:YN},
       qDir('los herederos o familiares de su pareja (la parte demandada)'),
     ],
@@ -172,6 +187,7 @@ const CATS = {
   alimentos_demanda: {
     group:'alimentos', name:'Demanda de alimentos', prefix:'ALI',
     desc:'Quiero pedir una pensión de alimentos para mis hijos/as.',
+    info:'La pensión de alimentos es el dinero que el padre o la madre que no vive con los hijos/as debe pagar cada mes. No es solo para comida: también cubre estudios, salud, ropa y vivienda.',
     questions:[
       qNumHijos, qEdades,
       {id:'trabajo_dem', type:'choice', label:'¿La persona a quien va a demandar trabaja?',
@@ -190,6 +206,7 @@ const CATS = {
   alimentos_demandado: {
     group:'alimentos', name:'Demandado por alimentos', prefix:'DAL',
     desc:'Me llegó una demanda (citación) de pensión de alimentos y necesito defenderme.',
+    info:'Si le notificaron que alguien pide una pensión de alimentos en su contra, tiene un plazo corto para responder ante el juez. Le ayudamos a preparar su defensa y a que la pensión sea justa según lo que usted gana.',
     questions:[
       {id:'citacion', type:'date', label:'¿En qué fecha le citaron (notificaron) con la demanda?',
        help:'Importante: no deben transcurrir más de 10 días después de la citación.',
@@ -215,6 +232,7 @@ const CATS = {
   visitas: {
     group:'ninez', name:'Régimen de visitas', prefix:'VIS',
     desc:'Quiero que se fijen días para visitar y compartir con mis hijos/as.',
+    info:'El régimen de visitas es un calendario que aprueba el juez para que el padre o la madre que no vive con los hijos/as pueda verlos y compartir con ellos en días y horas fijos.',
     questions:[
       {id:'rol', type:'choice', label:'¿Usted es…?', options:[{v:'novive', l:'Quien no vive con los niños/as'}, {v:'vive', l:'Quien vive con los niños/as'}]},
       qNumHijos, qEdades, qDir(),
@@ -230,6 +248,7 @@ const CATS = {
   tenencia: {
     group:'ninez', name:'Tenencia / privación de patria potestad', prefix:'TEN',
     desc:'Quiero la tenencia de mis hijos/as, cambiar una tenencia o pedir la privación de la patria potestad.',
+    info:'La tenencia decide con quién viven los hijos/as y quién los cuida a diario. La patria potestad son los derechos y deberes de los padres (cuidar, educar, representar). Perder la patria potestad es una medida grave por abandono, maltrato u otras causas serias.',
     questions:[
       {id:'ten_tipo', type:'choice', label:'¿Qué necesita?',
        options:[{v:'tenencia', l:'Pedir la tenencia de mis hijos/as'},
@@ -254,6 +273,7 @@ const CATS = {
   recuperacion: {
     group:'ninez', name:'Recuperación de menor', prefix:'REC',
     desc:'Otra persona tiene a mi hijo/a y no me lo quiere devolver.',
+    info:'Si otra persona (incluso el otro padre o un familiar) retiene a su hijo/a sin derecho y no lo quiere devolver, se puede pedir al juez que ordene que vuelva con usted. Este caso se atiende con prioridad.',
     questions:[
       {id:'quien', type:'choice', label:'¿Quién tiene actualmente al niño/a?',
        options:[{v:'progenitor', l:'El otro progenitor'}, {v:'familiar', l:'Un familiar'}, {v:'otra', l:'Otra persona'}]},
@@ -269,6 +289,7 @@ const CATS = {
   cesion_pp: {
     group:'ninez', name:'Cesión de patria potestad', prefix:'CPP',
     desc:'Queremos ceder la patria potestad de un hijo/a de común acuerdo.',
+    info:'Ceder la patria potestad es entregar voluntariamente los derechos y deberes de padre o madre sobre un hijo/a a otra persona, de común acuerdo y con aprobación del juez.',
     questions:[
       {id:'acuerdo', type:'choice', label:'¿Todas las partes están de acuerdo con la cesión?', options:YNN},
       qNumHijos,
@@ -281,6 +302,7 @@ const CATS = {
   curador: {
     group:'curador', name:'Curador especial', prefix:'CUR',
     desc:'Necesito que se nombre un curador para representar a mi hijo/a menor de edad en un trámite.',
+    info:'Un curador es una persona adulta de confianza que el juez nombra para representar a un niño/a en un trámite específico (por ejemplo, una herencia o un plan de vivienda) cuando los padres no pueden hacerlo.',
     questions:[
       {id:'para', type:'text', label:'¿Para qué trámite necesita el curador?', placeholder:'Ej. plan habitacional municipal, herencia…'},
       {id:'curador_tiene', type:'choice', label:'¿Ya tiene una persona de confianza que sería el curador/a?', options:YN},
@@ -295,7 +317,31 @@ const CATS = {
   },
 };
 Object.keys(CATS).forEach(k => { CATS[k].key = k; CATS[k].color = GROUPS[CATS[k].group].color; CATS[k].area = GROUPS[CATS[k].group].area; });
-const typesOf = g => Object.keys(CATS).filter(k => CATS[k].group === g);
+/* "¿Por qué le preguntamos esto?" para las preguntas propias de cada trámite */
+const INFO_Q = {
+  causal:'Cuando el otro cónyuge no está de acuerdo, la ley pide explicar el motivo del divorcio (lo que se llama «causal»). No se preocupe si no está seguro: el practicante lo revisará con usted.',
+  hijos_fuera:'Esos hijos/as también tienen derecho a pensión y se deben tomar en cuenta en el trámite.',
+  reg:'Para terminar una unión de hecho de forma legal, primero debe estar inscrita. Si no lo sabe, no hay problema: lo revisaremos en la cita.',
+  fallec:'La fecha del fallecimiento sirve para calcular los plazos del trámite.',
+  anios:'Por lo general, la ley pide que la pareja haya vivido junta de forma estable durante al menos dos años.',
+  menores_tenencia:'Si los niños/as están a su cargo, se debe nombrar un curador que los represente en el juicio.',
+  hijos_num:'Nos ayuda a calcular y organizar lo que se pedirá para cada hijo/a.',
+  hijos_edades:'Las edades influyen en el monto de la pensión y en las decisiones del juez.',
+  trabajo_dem:'Si la otra persona tiene un trabajo formal, es más fácil probar cuánto gana y descontar la pensión directamente de su sueldo.',
+  citacion:'Desde el día de la citación usted tiene un plazo corto para responder. Si se vence, el juicio puede seguir sin escuchar su versión.',
+  otros_hijos:'Si otros hijos/as dependen de usted, el juez lo toma en cuenta para que la pensión sea justa.',
+  dependencia:'Los roles de pago prueban cuánto gana realmente, para que la pensión se calcule de forma correcta.',
+  rol:'Según viva o no con los niños/as, el trámite se plantea de forma distinta.',
+  ten_tipo:'Cada opción es un trámite diferente y necesita documentos distintos.',
+  motivo:'El motivo ayuda al practicante a saber qué pruebas debe preparar.',
+  quien:'Nos ayuda a saber contra quién se presenta el pedido ante el juez.',
+  desde:'Mientras más tiempo pase, más urgente es el caso. Estos casos se atienden con prioridad.',
+  acuerdo:'La cesión solo se puede hacer si todas las personas involucradas están de acuerdo.',
+  para:'El juez nombra al curador solo para un trámite específico; por eso necesitamos saber cuál es.',
+  curador_tiene:'El curador debe ser un adulto de confianza, por ejemplo un familiar. Si no tiene a alguien, se lo explicaremos en la cita.',
+};
+Object.values(CATS).forEach(c => c.questions.forEach(q => { if (!q.info && INFO_Q[q.id]) q.info = INFO_Q[q.id]; }));
+const typesOf = g =>Object.keys(CATS).filter(k => CATS[k].group === g);
 
 /* Preguntas comunes: elegibilidad para el servicio gratuito y seguridad */
 const COMMON_QS = [
@@ -315,6 +361,113 @@ const COMMON_QS = [
    options:[{v:'si', l:'Sí'}, {v:'no', l:'No'}, {v:'reserva', l:'Prefiero no responder'}],
    note:a => a.seguridad === 'si' ? '<div class="alert"><b>Si usted o los niños/as están en peligro inmediato, llame al ECU 911.</b> Su solicitud será marcada como prioritaria.</div>' : ''},
 ];
+
+COMMON_QS.forEach(q => { q.info = {
+  elig_ingresos:'Le preguntamos para saber si usted califica para el servicio gratuito del Consultorio. Sus respuestas son confidenciales.',
+  elig_prioritario:'Las personas de estos grupos tienen atención preferente según la Constitución del Ecuador.',
+  elig_trabaja:'Si trabaja, le pediremos un certificado de trabajo o rol de pagos para comprobar sus ingresos.',
+  elig_planilla:'La planilla sirve para comprobar dónde vive. Si está a nombre de otra persona (por ejemplo, un familiar o el dueño de casa), solo necesitará una carta firmada por esa persona.',
+  seguridad:'Así sabemos si debemos atenderle primero. Puede contarnos más en el relato o en su cita.',
+}[q.id]; });
+
+/* =========================================================
+   Glosario: palabras jurídicas explicadas en lenguaje sencillo.
+   En la página se subrayan y, al tocarlas, se muestra su significado.
+   ========================================================= */
+const GLOSARIO = [
+  {k:'Cónyuge', re:'cónyuges?', t:'La persona con la que usted está casado/a legalmente: su esposo o esposa.'},
+  {k:'Conviviente', re:'convivientes?', t:'La pareja con la que vive sin estar casados, en una unión de hecho.'},
+  {k:'Hijos/as en común', re:'hijos/as en común', t:'Los hijos/as que tuvieron juntos las dos personas del trámite (no los que alguno tenga con otra pareja).'},
+  {k:'Unión de hecho', re:'uni[oó]n(?:es)? de hecho', t:'Cuando dos personas viven juntas como pareja, de forma estable, sin haberse casado. La ley les da derechos parecidos a los del matrimonio.'},
+  {k:'Post mortem', re:'post mortem', t:'Significa «después de la muerte». Se usa cuando la pareja ya falleció.'},
+  {k:'Mutuo consentimiento', re:'mutuo consentimiento|común acuerdo|mutuo acuerdo', t:'Que las dos personas están de acuerdo.'},
+  {k:'Contencioso (litigioso)', re:'contencioso|litigioso', t:'Cuando una de las partes no está de acuerdo y un juez decide después de escuchar a las dos partes y revisar las pruebas.'},
+  {k:'Pensión de alimentos', re:'pensi[oó]n(?:es)? de alimentos', t:'Dinero que el padre o la madre que no vive con los hijos/as paga cada mes para cubrir lo que necesitan: comida, estudios, salud, ropa y vivienda.'},
+  {k:'Tenencia', re:'tenencia', t:'Decide con cuál de los padres viven los hijos/as y quién los cuida en el día a día.'},
+  {k:'Régimen de visitas', re:'régimen de visitas', t:'Calendario aprobado por el juez para que el padre o la madre que no vive con los hijos/as pueda verlos en días y horas fijos.'},
+  {k:'Patria potestad', re:'patria potestad', t:'Los derechos y deberes de los padres sobre sus hijos/as menores: cuidarlos, educarlos, representarlos y administrar sus bienes.'},
+  {k:'Privación', re:'privaci[oó]n', t:'Quitar un derecho por decisión del juez. La privación de la patria potestad se da por causas graves, como abandono o maltrato.'},
+  {k:'Ceder (cesión)', re:'cesi[oó]n|ceder', t:'Entregar voluntariamente un derecho a otra persona.'},
+  {k:'Curador', re:'curador(?:/a|a)?(?: ad-lítem| especial)?', t:'Persona adulta de confianza que el juez nombra para representar y defender a un niño/a en un trámite concreto, cuando los padres no pueden hacerlo.'},
+  {k:'Insinuadores', re:'insinuadores', t:'Dos familiares del niño/a (por ejemplo, abuelos o tíos) que proponen al juez a la persona que será el curador.'},
+  {k:'Parte actora', re:'parte actora', t:'La persona que presenta la demanda, es decir, quien inicia el juicio.'},
+  {k:'Demandado/a', re:'demandad[oa](?:/a)?s?', t:'La persona contra quien se presenta la demanda: la otra parte del juicio.'},
+  {k:'Demanda', re:'demandar|demanda', t:'El escrito que se presenta ante el juez para pedirle algo, por ejemplo una pensión o un divorcio.'},
+  {k:'Citación', re:'citaci[oó]n|citar(?:on)?', t:'El aviso oficial del juzgado que le informa a una persona que hay una demanda en su contra. Desde ese día empiezan a correr los plazos para responder.'},
+  {k:'Herederos', re:'herederos', t:'Familiares que por ley reciben los bienes de una persona que falleció, como hijos, padres o hermanos.'},
+  {k:'Cargas familiares', re:'cargas familiares', t:'Personas que dependen económicamente de usted, como hijos/as menores o padres adultos mayores.'},
+  {k:'Relación de dependencia', re:'relación de dependencia', t:'Trabajar para un empleador que le paga un sueldo fijo y lo afilia al IESS.'},
+  {k:'Rol de pagos', re:'rol(?:es)? de pagos?', t:'Documento que entrega el empleador cada mes, donde consta cuánto gana el trabajador y sus descuentos.'},
+  {k:'IESS', re:'IESS', t:'Instituto Ecuatoriano de Seguridad Social. Su certificado indica si usted está afiliado (aporta), si ya no aporta (cesante) o si nunca estuvo afiliado. Se obtiene gratis en la página web del IESS.'},
+  {k:'Salario básico', re:'salarios? básicos?', t:'El sueldo mínimo mensual que fija el Gobierno cada año (Salario Básico Unificado).'},
+  {k:'Atención prioritaria', re:'grupos? de atención prioritaria', t:'Personas que la Constitución protege de forma especial: adultos mayores, niños/as, mujeres embarazadas, personas con discapacidad o enfermedades graves y víctimas de violencia, entre otras.'},
+  {k:'Enfermedad catastrófica', re:'enfermedad catastrófica', t:'Enfermedad grave y de tratamiento costoso, como cáncer, insuficiencia renal o VIH.'},
+  {k:'Planilla de servicios básicos', re:'planilla(?: de servicios básicos)?', t:'La factura mensual de luz, agua o teléfono. Sirve para comprobar dónde vive usted.'},
+  {k:'Certificado de honorabilidad', re:'certificados? de honorabilidad', t:'Una carta sencilla en la que una persona que le conoce declara que usted es una persona honrada. Debe llevar la firma, el número de cédula y el teléfono de quien la escribe.'},
+  {k:'Partida de nacimiento', re:'partidas? de nacimiento', t:'Documento del Registro Civil que prueba el nacimiento de una persona y quiénes son sus padres.'},
+  {k:'Acta de matrimonio', re:'acta de matrimonio', t:'Documento del Registro Civil que prueba que dos personas están casadas.'},
+  {k:'Acta de registro', re:'acta de registro', t:'Documento que prueba que la unión de hecho fue inscrita en el Registro Civil o en una notaría.'},
+  {k:'Certificado de defunción', re:'certificado de defunción', t:'Documento del Registro Civil que prueba que una persona falleció.'},
+  {k:'Certificado de votación', re:'certificado de votación', t:'La papeleta que le entregan cuando vota en las elecciones.'},
+  {k:'Original', re:'original', t:'El documento auténtico que entrega la institución, no una fotocopia.'},
+  {k:'Actualizado/a', re:'actualizad[oa]s?', t:'Sacado recientemente en la institución que lo emite, no una copia antigua.'},
+  {k:'Testigos', re:'testigos', t:'Personas que conocen de primera mano lo que usted cuenta (lo vieron o lo vivieron de cerca) y pueden declararlo ante el juez.'},
+  {k:'Croquis', re:'croquis', t:'Un dibujo sencillo de cómo llegar a la casa, con nombres de calles y puntos de referencia.'},
+  {k:'DINARDAP', re:'DINARDAP', t:'Dirección Nacional de Registros Públicos: institución que guarda datos de las personas, como direcciones registradas.'},
+  {k:'Publicaciones por la prensa', re:'publicaciones por la prensa', t:'Cuando no se sabe dónde vive la otra persona, se le avisa de la demanda publicando un aviso en el periódico.'},
+  {k:'Registro de la Propiedad', re:'Registro de la Propiedad', t:'Oficina donde se inscriben las casas y terrenos. Allí se pide el certificado de bienes.'},
+  {k:'Certificado ATM', re:'certificado ATM', t:'Certificado de la Agencia de Tránsito Municipal de Guayaquil que muestra si una persona tiene vehículos a su nombre.'},
+  {k:'SRI', re:'SRI', t:'Servicio de Rentas Internas: indica si una persona declara ingresos o tiene un negocio registrado.'},
+  {k:'Progenitor', re:'progenitor(?:es)?', t:'El padre o la madre.'},
+  {k:'Bienes', re:'bienes', t:'Cosas de valor que tiene una persona a su nombre, como una casa, un terreno o un vehículo.'},
+  {k:'Resolución', re:'resolución', t:'La decisión escrita de un juez en un caso.'},
+  {k:'Sobre manila', re:'sobre manila', t:'Sobre de papel color café, tamaño oficio, que se vende en papelerías.'},
+  {k:'Certificado bancario', re:'certificado bancario|certificado de cuenta bancaria|cuenta bancaria', t:'Documento del banco que confirma que usted tiene una cuenta a su nombre. Allí se depositará la pensión.'},
+];
+GLOSARIO.forEach(g => { g.rx = new RegExp('^(?:' + g.re + ')$', 'iu'); });
+const GLOSARIO_RX = new RegExp('(^|[^\\p{L}/])(' + GLOSARIO.map(g => g.re).join('|') + ')(?=[^\\p{L}]|$)', 'giu');
+const termino = palabra => GLOSARIO.find(g => g.rx.test(palabra));
+/* Términos del glosario que aparecen en uno o varios textos (sin repetir) */
+function terminosEn(...textos){
+  const out = [];
+  textos.filter(Boolean).forEach(t => String(t).replace(GLOSARIO_RX, (m, p, w) => { const g = termino(w); if (g && !out.includes(g)) out.push(g); return m; }));
+  return out;
+}
+/* Subraya los términos en un texto YA escapado con esc() */
+const marcar = html => String(html).replace(GLOSARIO_RX, (m, p, w) => {
+  const g = termino(w); return g ? `${p}<span class="term" data-term="${GLOSARIO.indexOf(g)}" title="${esc(g.t)}">${w}</span>` : m;
+});
+
+/* Para qué sirve cada documento (se revisa en orden: el primero que coincide) */
+const DOC_USO = [
+  [/testigos/i, 'Los testigos ayudan a probar ante el juez lo que usted cuenta.'],
+  [/curador/i, 'Con estos datos el juez nombra al curador que representará al niño/a en el trámite.'],
+  [/carta firmada/i, 'Reemplaza a la planilla cuando no está a su nombre: confirma que usted vive en esa casa.'],
+  [/planilla/i, 'Comprueba dónde vive usted.'],
+  [/no poseer bienes/i, 'Prueba que los niños/as no tienen casas ni terrenos a su nombre (lo piden en el plan habitacional).'],
+  [/certificado de trabajo|roles? de pago/i, 'Comprueba cuánto gana. Sirve para saber si califica para el servicio gratuito o para calcular la pensión.'],
+  [/IESS/, 'Muestra si usted está afiliado al seguro social, es decir, si tiene un trabajo formal.'],
+  [/honorabilidad/i, 'Respalda que usted es una persona honrada. El Consultorio lo pide para dar el servicio gratuito.'],
+  [/fuera del matrimonio/i, 'Prueba la existencia de esos hijos/as, que también deben tomarse en cuenta.'],
+  [/partida de nacimiento/i, 'Prueba quiénes son los hijos/as y quiénes son sus padres.'],
+  [/acta de matrimonio/i, 'Prueba que están casados. Sin ella no se puede tramitar el divorcio.'],
+  [/acta de registro/i, 'Prueba que la unión de hecho existe y está inscrita.'],
+  [/acrediten los bienes/i, 'Sirven para saber qué bienes tienen y cómo se van a repartir (escrituras, matrícula del vehículo, etc.).'],
+  [/bancari/i, 'Es la cuenta donde se depositará la pensión de alimentos.'],
+  [/dirección completa/i, 'Permite que el juzgado encuentre y avise oficialmente (cite) a la otra persona.'],
+  [/solicitudes dirigidas/i, 'Prueban que usted buscó la dirección de la otra persona. Si no aparece, se le avisa publicando en la prensa.'],
+  [/defunción/i, 'Prueba que su pareja falleció.'],
+  [/datos personales del fallecido/i, 'Muestra el estado civil y los datos registrados de su pareja fallecida.'],
+  [/fotos de convivencia/i, 'Ayudan a probar que vivieron juntos como familia.'],
+  [/facturas/i, 'Muestran cuánto se gasta en los niños/as, para calcular una pensión justa.'],
+  [/información del demandado/i, 'Ayuda a probar cuánto gana o qué bienes tiene la otra persona. No es obligatorio.'],
+  [/copia de la demanda/i, 'Permite que el practicante revise qué le están pidiendo y prepare su defensa.'],
+  [/horario determinado/i, 'Indica los días y horas en que usted propone ver a sus hijos/as.'],
+  [/pruebas/i, 'Respaldan lo que usted cuenta: denuncias, certificados médicos, mensajes, fotos, etc.'],
+  [/resolución de tenencia/i, 'Muestra lo que el juez decidió antes, para poder pedir que se cambie.'],
+  [/cédula/i, 'Sirve para identificar a las personas que participan en el trámite.'],
+];
+const usoDoc = d => (DOC_USO.find(([rx]) => rx.test(d)) || [null, ''])[1];
 
 function getQ(cat, id){ return CATS[cat].questions.find(q => q.id === id) || COMMON_QS.find(q => q.id === id); }
 function visibleQs(cat, a){ return [...CATS[cat].questions, ...COMMON_QS].filter(q => !q.showIf || q.showIf(a)); }

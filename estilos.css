@@ -209,3 +209,22 @@
 .dictado{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;margin-bottom:.75rem}
 .mic.on{background:var(--uees);color:#fff;border-color:var(--uees);animation:micpulse 1.4s ease-in-out infinite}
 @keyframes micpulse{0%,100%{box-shadow:0 0 0 0 rgba(131,19,53,.45)}50%{box-shadow:0 0 0 8px rgba(131,19,53,0)}}
+
+/* Lenguaje sencillo: palabras explicadas */
+.term{text-decoration:underline dotted var(--uees-soft);text-decoration-thickness:2px;text-underline-offset:3px;cursor:help}
+.term[data-term]:hover{color:var(--uees);background:var(--uees-tint);border-radius:3px}
+details.info,.glosario details,details.docinfo{border-radius:10px}
+details.info{margin-top:1rem;background:var(--uees-tint);border:1px solid #ecd3da;padding:.6rem .9rem}
+details.info summary,.glosario summary,details.docinfo summary{cursor:pointer;font-weight:600;color:var(--uees-dark)}
+details.info p{margin:.5rem 0 .2rem;line-height:1.5}
+.glosario{margin-top:1rem;padding:.75rem .9rem;border:1px dashed #d9c2c9;border-radius:12px;background:#fffafb}
+.glosario .g-h{font-size:.9rem;color:#6b5a5f;margin-bottom:.4rem}
+.glosario details{padding:.35rem .5rem;margin:.15rem 0}
+.glosario details[open]{background:var(--uees-tint)}
+.glosario details p{margin:.35rem 0 .15rem;line-height:1.5;font-size:.95rem}
+details.docinfo{margin-top:.3rem;font-size:.9rem}
+details.docinfo summary{font-weight:500;color:var(--uees);font-size:.85rem}
+details.docinfo p{margin:.3rem 0;color:#4a3a3f;line-height:1.45}
+details.flash{animation:gflash 1.2s ease}
+@keyframes gflash{0%{box-shadow:0 0 0 3px var(--uees)}100%{box-shadow:0 0 0 0 transparent}}
+@media print{details.docinfo,.glosario,details.info{display:none}}
