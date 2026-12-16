@@ -341,6 +341,37 @@ const INFO_Q = {
   curador_tiene:'El curador debe ser un adulto de confianza, por ejemplo un familiar. Si no tiene a alguien, se lo explicaremos en la cita.',
 };
 Object.values(CATS).forEach(c => c.questions.forEach(q => { if (!q.info && INFO_Q[q.id]) q.info = INFO_Q[q.id]; }));
+
+/* Explicación sencilla de cada opción de respuesta (pregunta → opción → texto) */
+const OPT_D = {
+  alim_fijados:{si:'Un juez ya aprobó una pensión para esos hijos/as.', no:'Nunca se ha pedido una pensión ante un juez.', nose:'No está seguro/a. Lo revisaremos en la cita.'},
+  hijos_viven:{si:'Los hijos/as viven en su casa y usted los cuida a diario.', no:'Viven con el otro padre o madre, o con otra persona.'},
+  bienes:{si:'Compraron juntos una casa, un terreno, un vehículo u otro bien de valor.', no:'No compraron bienes de valor juntos.', nose:'No está seguro/a. El practicante lo revisará con usted.'},
+  dir:{si:'Sabe la calle, manzana y villa, o referencias claras de dónde vive.', no:'No sabe dónde vive o se mudó. Le indicaremos cómo buscar la dirección.'},
+  causal:{abandono:'Su cónyuge se fue de la casa y dejó de vivir con usted.', violencia:'Hubo golpes, insultos, amenazas u otro maltrato hacia usted o los hijos/as.',
+          infidelidad:'Su cónyuge tuvo una relación con otra persona.', otra:'Es otra razón, o prefiere contarla en persona.'},
+  hijos_fuera:{si:'Usted o su cónyuge tienen hijos/as con otra pareja.', no:'Ninguno de los dos tiene hijos/as con otras personas.'},
+  reg:{si:'La unión se inscribió en el Registro Civil o en una notaría y hay un documento que lo prueba.', no:'Vivieron juntos, pero nunca la inscribieron.', nose:'No sabe si la inscribieron.'},
+  menores_tenencia:{si:'Los niños/as viven con usted y usted los cuida.', no:'Viven con un familiar o con otra persona.'},
+  trabajo_dem:{iess:'Trabaja para una empresa o institución y le descuentan el seguro social.', indep:'Tiene su propio negocio, trabaja por su cuenta o hace trabajos ocasionales.',
+               no:'No tiene trabajo actualmente.', nose:'No sabe si trabaja ni dónde.'},
+  otros_hijos:{si:'Tiene otros hijos/as u otros familiares que dependen de su dinero.', no:'No tiene otras personas que dependan de usted.'},
+  dependencia:{si:'Trabaja para un empleador que le paga un sueldo fijo cada mes.', no:'Trabaja por su cuenta, de forma ocasional, o no trabaja.'},
+  rol:{novive:'Los niños/as viven con el otro padre o madre y usted quiere verlos con regularidad.', vive:'Los niños/as viven con usted y quiere que se fije un horario de visitas para el otro padre o madre.'},
+  ten_tipo:{tenencia:'Quiere que el juez decida que los hijos/as vivan con usted.', modificacion:'Un juez ya decidió la tenencia y usted quiere que se cambie.',
+            privacion:'Quiere que el otro padre o madre pierda sus derechos sobre los hijos/as por una causa grave.'},
+  motivo:{violencia:'Golpes, insultos, amenazas u otro maltrato hacia los niños/as o hacia usted.', abandono:'El otro padre o madre dejó de cuidar o de apoyar a los hijos/as.',
+          cuidado:'Usted ya cuida a los niños/as y quiere que sea oficial ante un juez.', otro:'Es otra razón; puede contarla en el relato.'},
+  quien:{progenitor:'El padre o la madre del niño/a.', familiar:'Un abuelo/a, tío/a u otro pariente.', otra:'Una persona que no es de la familia.'},
+  acuerdo:{si:'Los padres y quien recibirá la patria potestad están de acuerdo.', no:'Alguna de las personas no está de acuerdo.', nose:'Todavía no lo han conversado.'},
+  curador_tiene:{si:'Conoce a un adulto de confianza (por ejemplo, un familiar) que puede ser el curador.', no:'Todavía no tiene a nadie. Le orientaremos en la cita.'},
+  elig_ingresos:{bajo:'Todo el dinero que entra a su casa al mes no llega a un salario básico.', medio:'Entre todos en su casa ganan de uno a dos salarios básicos al mes.',
+                 alto:'Entre todos en su casa ganan más de dos salarios básicos al mes.'},
+  elig_prioritario:{si:'Usted pertenece a alguno de esos grupos.', no:'No pertenece a ninguno de esos grupos.'},
+  elig_trabaja:{dep:'Tiene un empleador y recibe un rol de pagos cada mes.', indep:'Trabaja por su cuenta: negocio propio, ventas, servicios u oficios.', no:'No tiene trabajo actualmente.'},
+  elig_planilla:{si:'La factura de luz, agua o teléfono sale a su nombre.', no:'Sale a nombre de otra persona: un familiar, el dueño de la casa, etc.'},
+  seguridad:{si:'Usted o los niños/as sufren golpes, amenazas o insultos, o corren peligro.', no:'No hay violencia ni peligro.', reserva:'Prefiere hablarlo en persona durante la cita.'},
+};
 const typesOf = g =>Object.keys(CATS).filter(k => CATS[k].group === g);
 
 /* Preguntas comunes: elegibilidad para el servicio gratuito y seguridad */
@@ -369,6 +400,10 @@ COMMON_QS.forEach(q => { q.info = {
   elig_planilla:'La planilla sirve para comprobar dónde vive. Si está a nombre de otra persona (por ejemplo, un familiar o el dueño de casa), solo necesitará una carta firmada por esa persona.',
   seguridad:'Así sabemos si debemos atenderle primero. Puede contarnos más en el relato o en su cita.',
 }[q.id]; });
+/* Aplica las explicaciones de cada opción (se copia la lista porque Sí/No se comparte entre preguntas) */
+[...Object.values(CATS).flatMap(c => c.questions), ...COMMON_QS].forEach(q => {
+  if (q.options && OPT_D[q.id]) q.options = q.options.map(o => ({...o, d: o.d || OPT_D[q.id][o.v]}));
+});
 
 /* =========================================================
    Glosario: palabras jurídicas explicadas en lenguaje sencillo.

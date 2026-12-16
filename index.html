@@ -247,7 +247,8 @@ function renderInterview(){
         ${f('ciudad', 'Ciudad', 'text', 'maxlength="80"')}
         ${f('correo', 'Correo electrónico (opcional)', 'email', 'autocomplete="email" maxlength="120"')}
       </div>
-      <p class="small muted">Los campos con * son obligatorios.</p>`;
+      <p class="small muted">Los campos con * son obligatorios.</p>
+      ${infoBox('ℹ️ ¿Para qué usamos sus datos?', 'Su cédula identifica su caso y se usa en los escritos ante el juez. Su celular sirve para llamarle si hay algún cambio en su cita. Su dirección la pide el Consultorio para el servicio gratuito y para el trámite. El correo es opcional. Sus datos solo los ve el personal del Consultorio y no se comparten con nadie más.')}`;
   }
   else if (id === 'relato'){
     body = `<div class="qlabel">Cuéntenos brevemente su situación</div>
@@ -259,7 +260,8 @@ function renderInterview(){
   }
   else if (id === 'cita'){
     body = `<div class="qlabel">Elija el día y la hora de su cita</div>
-      <p class="qhelp">La cita es <b>presencial</b> en el Consultorio Jurídico Gratuito de la UEES y dura aproximadamente una hora. Solo se muestran los horarios disponibles.</p>`;
+      <p class="qhelp">La cita es <b>presencial</b> en el Consultorio Jurídico Gratuito de la UEES y dura aproximadamente una hora. Solo se muestran los horarios disponibles.</p>
+      ${infoBox('ℹ️ ¿Cómo será su cita?', 'Es una reunión en persona con un estudiante practicante de Derecho, supervisado por un abogado tutor. Le escucharán, revisarán sus documentos y le dirán si su caso procede y cuáles son los siguientes pasos. Al final de este formulario verá la lista de documentos que debe traer en un sobre manila. Le recomendamos llegar unos minutos antes.')}`;
     if (IV.slotMsg) body += `<div class="warn" style="margin-bottom:1rem">${esc(IV.slotMsg)}</div>`;
     if (IV.slotErr) body += `<div class="alert">${esc(IV.slotErr)}</div><p><button class="btn ghost sm" id="retry">Intentar de nuevo</button></p>`;
     else if (!IV.slots){ body += '<div class="spinner"></div><p class="muted small" style="text-align:center">Buscando horarios disponibles…</p>'; loadSlots(); }
