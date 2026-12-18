@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -664,12 +664,16 @@ async function clienteRpc(fn, args){
 function renderCliente(){
   if (CL.vista === 'reagendar') return renderClienteReagendar();
   if (CL.vista === 'docs') return renderClienteDocs();
+  if (CL.vista === 'nueva') return renderClienteNueva();
   const ahora = new Date().toISOString();
   app.innerHTML = `
     <section class="card iv">
       <div class="qlabel">Hola, ${esc(CL.nombre)} 👋</div>
+      ${CL.aviso ? `<div class="note" style="margin-bottom:1rem">${CL.aviso}</div>` : ''}
       <p class="qhelp">¿Qué desea hacer?</p>
       <div class="options inicio-ops">
+        <button type="button" class="opt big" id="c_nueva"><span class="ico">➕</span>
+          <span><b>Agendar una nueva cita</b><small>Pida otra cita para su mismo caso (entregar documentos, una duda, revisar avances…).</small></span></button>
         <button type="button" class="opt big" id="c_reag"><span class="ico">📅</span>
           <span><b>Cambiar la fecha de una cita</b><small>Elija otro día y hora disponibles.</small></span></button>
         <button type="button" class="opt big" id="c_docs"><span class="ico">📷</span>
@@ -682,8 +686,10 @@ function renderCliente(){
         <div class="small muted">📎 Documentos enviados: ${c.documentos.length}</div></div>`).join('')}
       <div class="ivnav"><button class="btn ghost" id="c_out">Salir</button><span></span></div>
     </section>`;
+  document.getElementById('c_nueva').addEventListener('click', () => { CL.vista = 'nueva'; CL.nCaso = CL.casos.length === 1 ? CL.casos[0].id : null; CL.motivo = ''; CL.motivoOtro = ''; CL.slots = null; CL.cita = null; CL.msg = ''; renderCliente(); window.scrollTo(0, 0); });
   document.getElementById('c_reag').addEventListener('click', () => { CL.vista = 'reagendar'; CL.sel = null; CL.slots = null; CL.cita = null; CL.msg = ''; renderCliente(); window.scrollTo(0, 0); });
   document.getElementById('c_docs').addEventListener('click', () => { CL.vista = 'docs'; CL.msg = ''; renderCliente(); window.scrollTo(0, 0); });
+  CL.aviso = '';
   document.getElementById('c_out').addEventListener('click', () => { CL = null; renderInicio(); });
 }
 
@@ -750,6 +756,76 @@ function renderClienteReagendar(){
       CL.msg = `✅ Listo. Su ${sel.n}.ª cita ahora es el <b>${esc(etiquetaDia(CL.cita.fecha))} a las ${esc(CL.cita.hora)}</b>. El cambio ya quedó registrado en el Consultorio.`;
       CL.ok = true; CL.sel = null; CL.slots = null; CL.cita = null; renderCliente(); window.scrollTo(0, 0);
     } catch (err) { CL.msg = esc(err.message || 'No se pudo cambiar la cita. Intente de nuevo.'); CL.ok = false; renderCliente(); }
+  });
+}
+
+/* ---- Agendar una nueva cita (dentro de su mismo caso) ---- */
+const MOTIVOS_CITA = ['Entregar documentos', 'Tengo una duda sobre mi caso', 'Saber cómo va mi trámite', 'Otro motivo'];
+function renderClienteNueva(){
+  const caso = CL.casos.find(c => c.id === CL.nCaso);
+  const motivo = CL.motivo === 'Otro motivo' ? CL.motivoOtro.trim() : CL.motivo;
+  if (caso && motivo && !CL.slots && !CL.cargando){
+    CL.cargando = true;
+    horariosLibres().then(s => { CL.slots = s; CL.selDay = s[0] && s[0].fecha; })
+      .catch(() => { CL.msg = 'No pudimos cargar los horarios. Intente de nuevo.'; CL.ok = false; })
+      .finally(() => { CL.cargando = false; if (CL && CL.vista === 'nueva') renderCliente(); });
+  }
+  const day = CL.slots && CL.slots.find(d => d.fecha === CL.selDay);
+  let paso = 1;
+  app.innerHTML = `
+    <section class="card iv">
+      <div class="qlabel">Agendar una nueva cita</div>
+      <p class="qhelp">La nueva cita queda dentro de su caso y la atiende el mismo equipo del Consultorio.</p>
+      ${CL.casos.length > 1 ? `<h3 class="sub-h">${paso++}. ¿Para cuál de sus casos?</h3>
+        <div class="options">${CL.casos.map(c => `<button type="button" class="opt ${CL.nCaso === c.id ? 'sel' : ''}" data-ncaso="${esc(c.id)}"><span class="dot"></span>
+          <span><b>${esc(c.catName)}</b><small>${esc(c.code)}</small></span></button>`).join('')}</div>`
+        : `<div class="note" style="margin-bottom:1rem">Caso: <b>${esc(caso.code)} · ${esc(caso.catName)}</b></div>`}
+      ${caso ? `<h3 class="sub-h">${paso++}. ¿Para qué es la cita?</h3>
+        <div class="options">${MOTIVOS_CITA.map(m => `<button type="button" class="opt ${CL.motivo === m ? 'sel' : ''}" data-motivo="${esc(m)}"><span class="dot"></span><span><b>${esc(m)}</b></span></button>`).join('')}</div>
+        ${CL.motivo === 'Otro motivo' ? `<div class="field" style="margin-top:.75rem"><label for="n_otro">Cuéntenos brevemente el motivo</label>
+          <input id="n_otro" maxlength="150" value="${esc(CL.motivoOtro)}" placeholder="Ej. Me llegó una notificación del juzgado"><button type="button" class="btn sm" id="n_otro_ok" style="margin-top:.5rem;align-self:flex-start">Continuar</button></div>` : ''}` : ''}
+      ${caso && motivo ? (!CL.slots ? (CL.cargando ? '<div class="spinner"></div>' : '') : !CL.slots.length ? '<div class="warn">No hay horarios libres en los próximos días.</div>' : `
+        <h3 class="sub-h">${paso++}. Elija el día</h3>
+        <span class="days-hint">Deslice hacia el lado para ver más días →</span>
+        <div class="days">${CL.slots.map(d => `<button type="button" class="day ${d.fecha === CL.selDay ? 'sel' : ''}" data-day="${d.fecha}"><small>${esc(d.diaSemana)}</small><b>${esc(d.dia)}</b><small>${esc(d.mes)}</small></button>`).join('')}</div>
+        ${day ? `<h3 class="sub-h">${paso++}. Elija la hora · ${esc(cap(day.etiqueta))}</h3>
+        <div class="hours">${day.horas.map(h => `<button type="button" class="hour ${CL.cita && CL.cita.fecha === day.fecha && CL.cita.hora === h ? 'sel' : ''}" data-hour="${h}">${h}</button>`).join('')}</div>` : ''}`) : ''}
+      ${CL.msg ? `<div class="${CL.ok ? 'note' : 'alert'}" style="margin-top:1rem">${CL.msg}</div>` : ''}
+      <div class="ivnav">
+        <button class="btn ghost" id="n_back">← Volver</button>
+        <button class="btn" id="n_ok" ${caso && motivo && CL.cita ? '' : 'disabled'}>Agendar cita</button>
+      </div>
+    </section>`;
+  document.getElementById('n_back').addEventListener('click', () => { CL.vista = 'menu'; CL.msg = ''; renderCliente(); });
+  app.querySelectorAll('[data-ncaso]').forEach(b => b.addEventListener('click', () => { CL.nCaso = b.dataset.ncaso; CL.msg = ''; renderCliente(); }));
+  app.querySelectorAll('[data-motivo]').forEach(b => b.addEventListener('click', () => { CL.motivo = b.dataset.motivo; CL.msg = ''; renderCliente();
+    if (CL.motivo === 'Otro motivo') document.getElementById('n_otro')?.focus(); }));
+  const otro = document.getElementById('n_otro');
+  const fijarOtro = () => { CL.motivoOtro = otro.value; renderCliente(); };
+  document.getElementById('n_otro_ok')?.addEventListener('click', fijarOtro);
+  otro?.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); fijarOtro(); } });
+  app.querySelectorAll('[data-day]').forEach(b => b.addEventListener('click', () => {
+    CL.selDay = b.dataset.day; renderCliente(); app.querySelector('.hours')?.scrollIntoView({behavior: 'smooth', block: 'nearest'}); }));
+  app.querySelectorAll('[data-hour]').forEach(b => b.addEventListener('click', () => { CL.cita = {fecha: CL.selDay, hora: b.dataset.hour}; CL.msg = ''; renderCliente();
+    document.getElementById('n_ok')?.scrollIntoView({behavior: 'smooth', block: 'nearest'}); }));
+  const dias = app.querySelector('.days'), dsel = dias?.querySelector('.day.sel');
+  if (dias && dsel && dias.scrollWidth > dias.clientWidth) dias.scrollLeft = dsel.offsetLeft - (dias.clientWidth - dsel.offsetWidth) / 2;
+  document.getElementById('n_ok')?.addEventListener('click', async e => {
+    e.target.disabled = true;
+    const m = motivo;
+    try {
+      const r = await clienteRpc('cliente_agendar', {p_caso: caso.id, p_fecha: CL.cita.fecha, p_hora: CL.cita.hora, p_motivo: m});
+      if (!r) return;
+      if (!r.ok){
+        CL.ok = false;
+        if (r.motivo === 'limite'){ CL.msg = `Ya tiene 2 citas próximas pedidas en línea para este caso. Espere a asistir a una de ellas o, si necesita otra, llame al Consultorio${CONSULTORIO.telefono ? ' al <b>' + esc(CONSULTORIO.telefono) + '</b>' : ''}.`; return renderCliente(); }
+        CL.msg = 'Ese horario acaba de ser ocupado. Elija otro, por favor.'; CL.slots = null; CL.cita = null; return renderCliente();
+      }
+      CL.vista = 'menu'; CL.ok = true;
+      CL.aviso = `✅ Su nueva cita quedó agendada para el <b>${esc(etiquetaDia(CL.cita.fecha))} a las ${esc(CL.cita.hora)}</b> (${esc(m)}).` +
+        (CONSULTORIO.direccion ? ` Lugar: ${esc(CONSULTORIO.nombre)}, ${esc(CONSULTORIO.direccion)}.` : '');
+      CL.slots = null; CL.cita = null; renderCliente(); window.scrollTo(0, 0);
+    } catch (err) { CL.msg = esc(err.message || 'No se pudo agendar la cita. Intente de nuevo.'); CL.ok = false; renderCliente(); }
   });
 }
 
