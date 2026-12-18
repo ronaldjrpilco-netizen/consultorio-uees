@@ -315,3 +315,18 @@ details.aviso li{margin:.35rem 0}
 .docs-cli li > span{flex:1;min-width:0}
 .docs-cli small{display:block;color:var(--muted);font-size:.76rem}
 .docchk .tag-env{font-size:.72rem;background:#e3f4e8;color:#1f7a3d;border-radius:6px;padding:.05rem .35rem;margin-left:.35rem;white-space:nowrap}
+
+/* Progreso de documentos del cliente */
+.doc-prog{margin:.6rem 0 .4rem}
+.doc-prog-t{display:flex;justify-content:space-between;gap:.5rem;font-size:.9rem;color:var(--uees-dark);margin-bottom:.3rem}
+.doc-prog-t span{color:var(--muted);white-space:nowrap}
+.doc-prog-bar{height:10px;border-radius:99px;background:#eee;overflow:hidden}
+.doc-prog-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#2f9e57,#45b86c);transition:width .4s}
+details.faltan{background:#fff8e6;border:1px solid #f0dca8;border-radius:10px;padding:.5rem .75rem;margin:.6rem 0 .25rem;font-size:.9rem}
+details.faltan summary{cursor:pointer;font-weight:700;color:#7a5600}
+details.faltan ul{margin:.4rem 0 0;padding-left:1.2rem}
+details.faltan li{margin:.15rem 0}
+.doc-up li.d-enviado{background:#eef5fd;border-color:#c5dbf3}
+.doc-up li.d-enviado small{color:#24598f}
+.doc-up li.d-recibido{background:#f1f9f3;border-color:#bfe3c9}
+.doc-up li.d-falta small{color:#8a6100}

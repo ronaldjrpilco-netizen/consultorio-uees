@@ -677,13 +677,13 @@ function renderCliente(){
         <button type="button" class="opt big" id="c_reag"><span class="ico">📅</span>
           <span><b>Cambiar la fecha de una cita</b><small>Elija otro día y hora disponibles.</small></span></button>
         <button type="button" class="opt big" id="c_docs"><span class="ico">📷</span>
-          <span><b>Enviar mis documentos</b><small>Tome una foto o suba un PDF de cada documento.</small></span></button>
+          <span><b>Mis documentos</b><small>Vea cuáles le faltan y envíe fotos o PDF.</small></span></button>
       </div>
       <h2 style="margin-top:1.5rem">Sus casos</h2>
       ${CL.casos.map(c => `<div class="mi-caso"><div class="mc-h"><b>${esc(c.code)}</b> · ${esc(c.catName)}</div>
         <ul class="mc-citas">${c.citas.map(x => `<li class="${x.estado}${x.estado === 'programada' && x.inicio < ahora ? ' pasada' : ''}"><span>${x.n}.ª cita</span>
           <b>${esc(cap(citaTxt(x.inicio)))}</b><small>${esc(x.estado === 'programada' && x.inicio < ahora ? 'Ya pasó' : EST_CITA[x.estado] || x.estado)}${x.motivo && x.n > 1 ? ' · ' + esc(x.motivo) : ''}</small></li>`).join('')}</ul>
-        <div class="small muted">📎 Documentos enviados: ${c.documentos.length}</div></div>`).join('')}
+        ${barraDocs(estadoDocs(c))}</div>`).join('')}
       <div class="ivnav"><button class="btn ghost" id="c_out">Salir</button><span></span></div>
     </section>`;
   document.getElementById('c_nueva').addEventListener('click', () => { CL.vista = 'nueva'; CL.nCaso = CL.casos.length === 1 ? CL.casos[0].id : null; CL.motivo = ''; CL.motivoOtro = ''; CL.slots = null; CL.cita = null; CL.msg = ''; renderCliente(); window.scrollTo(0, 0); });
@@ -844,6 +844,10 @@ async function prepararArchivo(f){
   return {blob: f, tipo: f.type, ext: (f.name.split('.').pop() || 'jpg').toLowerCase().slice(0, 5)};
 }
 async function subirDocumentos(caso, etiqueta, files){
+  CL_SUBIENDO = true;
+  try { await subirDocumentosX(caso, etiqueta, files); } finally { CL_SUBIENDO = false; }
+}
+async function subirDocumentosX(caso, etiqueta, files){
   for (const f of files){
     CL.msg = `Enviando «${esc(f.name)}»…`; CL.ok = true; renderCliente();
     try {
@@ -857,22 +861,49 @@ async function subirDocumentos(caso, etiqueta, files){
     } catch (e) { CL.msg = esc(e.message || 'No se pudo enviar el archivo.'); CL.ok = false; return renderCliente(); }
   }
   CL.msg = `✅ ${files.length === 1 ? 'Documento enviado' : files.length + ' documentos enviados'}: <b>${esc(etiqueta)}</b>. Ya aparece en su caso.`;
+  { const e = estadoDocs(caso = CL.casos.find(x => x.id === caso.id) || caso); CL.msg += e.faltan.length ? `<br>Le falta${e.faltan.length > 1 ? 'n' : ''} <b>${e.faltan.length}</b> documento${e.faltan.length > 1 ? 's' : ''}.` : '<br>🎉 ¡Ya envió todos sus documentos!'; }
   CL.ok = true; renderCliente();
 }
+/* Estado de cada requisito: recibido (el Consultorio lo revisó), enviado (subió foto/PDF) o falta */
+function estadoDocs(c){
+  const rec = c.recibidos || {};
+  const items = c.docs.flatMap((s, si) => s.items.map(it => {
+    const n = c.documentos.filter(d => d.etiqueta === it).length;
+    const opcional = /^opcional/i.test(it);
+    return {seccion: s.titulo, nombre: it, n, opcional, estado: rec[si + '|' + it] ? 'recibido' : n ? 'enviado' : opcional ? 'opcional' : 'falta'};
+  }));
+  const oblig = items.filter(x => !x.opcional), faltan = oblig.filter(x => x.estado === 'falta');
+  return {items, faltan, listos: oblig.length - faltan.length, total: oblig.length};
+}
+function barraDocs(e){
+  const pct = e.total ? Math.round(100 * e.listos / e.total) : 100;
+  return `<div class="doc-prog"><div class="doc-prog-t"><b>${e.faltan.length ? `Le falta${e.faltan.length > 1 ? 'n' : ''} ${e.faltan.length} documento${e.faltan.length > 1 ? 's' : ''}` : '🎉 ¡Ya envió todos sus documentos!'}</b>
+    <span>${e.listos} de ${e.total}</span></div><div class="doc-prog-bar"><i style="width:${pct}%"></i></div></div>`;
+}
+const EST_DOC = {
+  recibido: {ico: '✅', txt: 'Recibido y revisado por el Consultorio'},
+  enviado:  {ico: '📤', txt: 'Enviado · pendiente de revisión'},
+  falta:    {ico: '⏳', txt: 'Falta enviar'},
+  opcional: {ico: '▫️', txt: 'Opcional · envíelo si lo tiene'},
+};
 function renderClienteDocs(){
   app.innerHTML = `
     <section class="card iv">
-      <div class="qlabel">Enviar mis documentos</div>
-      <p class="qhelp">Toque <b>📷 Enviar</b> junto a cada documento y tome una foto clara (con buena luz, sin cortar los bordes) o elija un PDF.</p>
+      <div class="qlabel">Mis documentos</div>
+      <p class="qhelp">Aquí ve en todo momento qué documentos <b>ya envió</b> y cuáles <b>le faltan</b>. Toque <b>📷 Enviar</b>, tome una foto clara (con buena luz, sin cortar los bordes) o elija un PDF. Puede enviar más de un archivo por documento (por ejemplo, la parte de adelante y la de atrás).</p>
       <div class="warn small" style="margin-bottom:1rem">Enviar las fotos ayuda a preparar su caso, pero <b>igual debe traer los documentos el día de su cita</b>, sobre todo los originales.</div>
       ${CL.msg ? `<div class="${CL.ok ? 'note' : 'alert'}" style="margin-bottom:1rem">${CL.msg}</div>` : ''}
-      ${CL.casos.map((c, ci) => `<div class="mi-caso">
+      ${CL.casos.map((c, ci) => { const e = estadoDocs(c); return `<div class="mi-caso">
         <div class="mc-h"><b>${esc(c.code)}</b> · ${esc(c.catName)}</div>
-        ${[...c.docs, {titulo: 'Otros', items: ['Otro documento']}].map(s => `<h3 class="sub-h">${esc(s.titulo)}</h3>
-          <ul class="doc-up">${s.items.map(it => { const n = c.documentos.filter(d => d.etiqueta === it).length;
-            return `<li class="${n ? 'ok' : ''}"><span>${n ? '✅' : '▫️'} ${esc(it)}${n ? `<small>${n} archivo${n > 1 ? 's' : ''} enviado${n > 1 ? 's' : ''}</small>` : ''}</span>
-              <label class="btn ghost sm">📷 ${n ? 'Enviar otro' : 'Enviar'}<input type="file" accept="image/*,application/pdf" multiple hidden data-caso="${ci}" data-et="${esc(it)}"></label></li>`; }).join('')}</ul>`).join('')}
-      </div>`).join('')}
+        ${barraDocs(e)}
+        ${e.faltan.length ? `<details class="faltan" open><summary>📋 Lo que le falta enviar (${e.faltan.length})</summary><ul>${e.faltan.map(x => `<li>${esc(x.nombre)}</li>`).join('')}</ul></details>` : ''}
+        ${[...c.docs, {titulo: 'Otros documentos que quiera enviar', items: ['Otro documento']}].map(s => `<h3 class="sub-h">${esc(s.titulo)}</h3>
+          <ul class="doc-up">${s.items.map(it => { const x = e.items.find(y => y.nombre === it && y.seccion === s.titulo) || {n: c.documentos.filter(d => d.etiqueta === it).length, estado: 'otro'};
+            const st = EST_DOC[x.estado] || {ico: x.n ? '📤' : '▫️', txt: x.n ? 'Enviado' : 'Opcional'};
+            return `<li class="d-${x.estado}"><span>${st.ico} ${esc(it)}<small>${st.txt}${x.n ? ` · ${x.n} archivo${x.n > 1 ? 's' : ''}` : ''}</small></span>
+              <label class="btn ${x.n || x.estado === 'recibido' ? 'ghost' : ''} sm">📷 ${x.n ? 'Enviar más' : 'Enviar'}<input type="file" accept="image/*,application/pdf" multiple hidden data-caso="${ci}" data-et="${esc(it)}"></label></li>`; }).join('')}</ul>`).join('')}
+      </div>`; }).join('')}
+      <p class="small muted">🔄 Esta lista se actualiza sola. Cuando el Consultorio revise un documento, aparecerá como ✅ Recibido.</p>
       <div class="ivnav"><button class="btn ghost" id="d_back">← Volver</button><span></span></div>
     </section>`;
   document.getElementById('d_back').addEventListener('click', () => { CL.vista = 'menu'; CL.msg = ''; renderCliente(); });
@@ -882,6 +913,20 @@ function renderClienteDocs(){
   }));
 }
 
+/* Actualización automática (cada 30 s y al volver a la pestaña) mientras el cliente está en su caso */
+let CL_SUBIENDO = false;
+async function refrescarCliente(){
+  if (!CL || !CL.token || CL_SUBIENDO || !['menu', 'docs'].includes(CL.vista) || document.hidden) return;
+  if (document.activeElement && document.activeElement.type === 'file') return;
+  try {
+    const {data, error} = await sb.rpc('cliente_estado', {p_token: CL.token});
+    if (error || !data || !CL) return;
+    if (JSON.stringify(data.casos) === JSON.stringify(CL.casos)) return;
+    CL.casos = data.casos; const y = window.scrollY; renderCliente(); window.scrollTo(0, y);
+  } catch {}
+}
+setInterval(refrescarCliente, 30000);
+document.addEventListener('visibilitychange', refrescarCliente);
 /* Inicio */
 async function iniciar(){
   if (!sb){ app.innerHTML = SIN_CONFIG; return; }
