@@ -292,3 +292,26 @@ details.aviso li{margin:.35rem 0}
 .citas-list li.asistio .cn{background:#e3f4e8;color:#1f7a3d}
 .badge.b-seg{background:#e8eefc;color:#2b4ea2}
 .ev.seg{border-left-style:dashed}
+
+/* Inicio del cliente y "Ya tengo registro" */
+.inicio-ops .opt.big{padding:1rem 1.1rem;align-items:center}
+.inicio-ops .opt.big .ico{font-size:1.8rem;line-height:1;flex:0 0 auto}
+.inicio-ops .opt.big b{font-size:1.05rem}
+.mi-caso{border:1px solid var(--line);border-radius:12px;padding:.85rem 1rem;margin:.75rem 0;background:#fff}
+.mi-caso .mc-h{color:var(--uees-dark);margin-bottom:.4rem}
+.mc-citas{list-style:none;margin:0 0 .5rem;padding:0;display:flex;flex-direction:column;gap:.3rem}
+.mc-citas li{display:grid;grid-template-columns:4.2rem 1fr;gap:0 .5rem;font-size:.92rem}
+.mc-citas li span{grid-row:span 2;font-weight:700;color:var(--uees);font-size:.82rem;padding-top:.1rem}
+.mc-citas li small{color:var(--muted);font-size:.8rem}
+.mc-citas li.cancelada b,.mc-citas li.no_asistio b,.mc-citas li.pasada b{color:var(--muted);text-decoration:line-through}
+.doc-up{list-style:none;margin:0 0 .5rem;padding:0;display:flex;flex-direction:column;gap:.4rem}
+.doc-up li{display:flex;align-items:center;justify-content:space-between;gap:.6rem;border:1px solid var(--line);border-radius:10px;padding:.5rem .65rem;font-size:.9rem}
+.doc-up li.ok{background:#f1f9f3;border-color:#bfe3c9}
+.doc-up li small{display:block;color:#1f7a3d;font-size:.78rem}
+.doc-up label.btn{flex:0 0 auto;cursor:pointer;white-space:nowrap}
+/* Documentos del cliente en el portal */
+.docs-cli{list-style:none;margin:0 0 .5rem;padding:0;display:flex;flex-direction:column;gap:.35rem}
+.docs-cli li{display:flex;align-items:center;gap:.6rem;border:1px solid var(--line);border-radius:10px;padding:.45rem .65rem;font-size:.88rem}
+.docs-cli li > span{flex:1;min-width:0}
+.docs-cli small{display:block;color:var(--muted);font-size:.76rem}
+.docchk .tag-env{font-size:.72rem;background:#e3f4e8;color:#1f7a3d;border-radius:6px;padding:.05rem .35rem;margin-left:.35rem;white-space:nowrap}

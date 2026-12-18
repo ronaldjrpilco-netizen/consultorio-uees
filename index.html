@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -187,7 +187,7 @@ function renderInterview(){
   let body = '';
 
   if (id === 'bienvenida'){
-    body = `
+    body = `${STAFF ? '' : '<button type="button" class="linkbtn small" id="toInicio" style="margin-bottom:.5rem">← Volver al inicio</button>'}
       <div class="qlabel">Agende su cita en el Consultorio Jurídico Gratuito</div>
       <p class="qhelp">Le haremos algunas preguntas sobre su caso, una por una. Al final elegirá el día y la hora de su cita presencial y sabrá exactamente qué documentos traer. Toma unos 5 minutos.</p>
       <div class="note" style="margin-bottom:1rem">
@@ -337,6 +337,7 @@ function bindInterview(id){
   const next = document.getElementById('next');
   const refresh = () => { if (next && id !== 'datos') next.disabled = !canContinue(id); };
   document.getElementById('back')?.addEventListener('click', () => go(-1));
+  document.getElementById('toInicio')?.addEventListener('click', renderInicio);
   next?.addEventListener('click', () => {
     if (id === 'datos' && !canContinue(id)){ IV.touched = true; renderInterview(); return; }
     if (id === 'revision') return submitCase();
@@ -423,7 +424,7 @@ async function submitCase(){
       IV.sendErr = STAFF ? `Esta persona (cédula ${payload.contact.cedula}) ya tiene una cita pendiente. ` +
         'Búsquela en el portal por su cédula y use «Reagendar cita» si necesita cambiarla.' :
         `Ya existe una cita pendiente registrada con la cédula ${payload.contact.cedula}. ` +
-        'Solo se permite una cita por persona. Si necesita cambiarla o cancelarla, comuníquese con el Consultorio' +
+        'Solo se permite una cita por persona. Para cambiarla, vuelva al inicio y elija «Ya tengo un caso registrado», o comuníquese con el Consultorio' +
         (CONSULTORIO.telefono ? ` al ${CONSULTORIO.telefono}` : '') + '.';
       renderInterview(); window.scrollTo(0, 0);
       return;
@@ -547,7 +548,8 @@ function renderConfirmation(){
       <h2 style="margin-top:1.5rem">Documentos que debe traer a su cita</h2>
       <p class="small muted">Según los requisitos del Consultorio y sus respuestas. Traiga todo en un <b>sobre manila</b>.</p>
       ${c.docs.map(s => `<div class="docsec"><h3>${esc(s.titulo)}</h3><ul class="doclist">${s.items.map(docItem).join('')}</ul></div>`).join('')}
-      <div class="note noprint" style="margin-top:1.25rem">Guarde esta página: pulse <b>Imprimir o guardar PDF</b> o tómele una captura de pantalla.</div>
+      <div class="note noprint" style="margin-top:1.25rem">🔁 Si después necesita <b>cambiar la fecha</b> de su cita o <b>enviar fotos de sus documentos</b>, entre a este mismo link y elija «Ya tengo un caso registrado» (con su cédula y este celular).</div>
+      <div class="note noprint" style="margin-top:.75rem">Guarde esta página: pulse <b>Imprimir o guardar PDF</b> o tómele una captura de pantalla.</div>
       <div class="ivnav noprint">
         <button class="btn ghost" onclick="window.print()">🖨 Imprimir o guardar PDF</button>
       </div>
@@ -590,10 +592,224 @@ function renderConfirmationStaff(c){
   document.getElementById('otra').addEventListener('click', () => { resetInterview(); renderInterview(); window.scrollTo(0, 0); });
 }
 
+/* =========================================================
+   Inicio: ¿primera vez o ya tiene registro?
+   ========================================================= */
+function renderInicio(){
+  stopDictado();
+  app.innerHTML = `
+    <section class="card iv">
+      <div class="qlabel">Bienvenido/a al Consultorio Jurídico Gratuito</div>
+      <p class="qhelp">Elija una opción para continuar:</p>
+      <div class="options inicio-ops">
+        <button type="button" class="opt big" id="op_nuevo"><span class="ico">🆕</span>
+          <span><b>Es mi primera vez</b><small>Quiero contar mi caso y agendar mi primera cita.</small></span></button>
+        <button type="button" class="opt big" id="op_reg"><span class="ico">🔁</span>
+          <span><b>Ya tengo un caso registrado</b><small>Quiero cambiar la fecha de una cita o enviar mis documentos.</small></span></button>
+      </div>
+    </section>`;
+  document.getElementById('op_nuevo').addEventListener('click', () => { resetInterview(); renderInterview(); window.scrollTo(0, 0); });
+  document.getElementById('op_reg').addEventListener('click', () => { CL = {cedula: '', telefono: ''}; renderAcceso(); window.scrollTo(0, 0); });
+}
+
+/* =========================================================
+   Cliente ya registrado: ingreso con cédula y celular
+   ========================================================= */
+let CL = null;
+const citaTxt = iso => { const g = partesGye(iso); return `${etiquetaDia(g.fecha)} a las ${g.hora}`; };
+const EST_CITA = {programada: 'Programada', asistio: 'Realizada', no_asistio: 'No asistió', cancelada: 'Cancelada'};
+
+function renderAcceso(err = ''){
+  app.innerHTML = `
+    <section class="card iv">
+      <div class="qlabel">Ingrese a su caso</div>
+      <p class="qhelp">Escriba la <b>cédula</b> y el <b>número de celular</b> con los que agendó su cita.</p>
+      ${infoBox('ℹ️ ¿Por qué le pedimos su celular?', 'Para proteger su información: así nadie más puede entrar a su caso solo con su número de cédula.')}
+      <form id="f_acc">
+        <div class="field"><label for="a_ced">Cédula</label><input id="a_ced" inputmode="numeric" maxlength="10" autocomplete="off" value="${esc(CL.cedula)}" placeholder="10 dígitos"></div>
+        <div class="field"><label for="a_tel">Celular registrado</label><input id="a_tel" inputmode="tel" maxlength="13" autocomplete="tel" value="${esc(CL.telefono)}" placeholder="Ej. 0991234567"></div>
+        ${err ? `<div class="alert" style="margin-bottom:1rem">${err}</div>` : ''}
+        <div class="ivnav"><button type="button" class="btn ghost" id="a_back">← Atrás</button><button class="btn" id="a_ok">Ingresar</button></div>
+      </form>
+    </section>`;
+  document.getElementById('a_back').addEventListener('click', renderInicio);
+  document.getElementById('f_acc').addEventListener('submit', async e => {
+    e.preventDefault();
+    CL.cedula = document.getElementById('a_ced').value.trim(); CL.telefono = document.getElementById('a_tel').value.replace(/[\s-]/g, '');
+    if (!/^\d{10}$/.test(CL.cedula)) return renderAcceso('La cédula debe tener 10 dígitos.');
+    if (!/^\d{7,10}$/.test(CL.telefono)) return renderAcceso('Escriba su número de celular (10 dígitos).');
+    document.getElementById('a_ok').disabled = true;
+    const {data, error} = await sb.rpc('cliente_acceso', {p_cedula: CL.cedula, p_telefono: CL.telefono});
+    if (error) return renderAcceso('No pudimos conectarnos. Revise su conexión e intente de nuevo.');
+    if (!data.ok){
+      const tel = CONSULTORIO.telefono ? ` al <b>${esc(CONSULTORIO.telefono)}</b>` : '';
+      return renderAcceso(data.motivo === 'bloqueado'
+        ? `Hubo demasiados intentos con esta cédula. Espere 15 minutos o llame al Consultorio${tel}.`
+        : `No encontramos un caso activo con esa cédula y ese celular. Revise los datos. Si cambió de número, llame al Consultorio${tel}.`);
+    }
+    Object.assign(CL, {token: data.token, nombre: data.nombre, casos: data.casos, vista: 'menu'});
+    renderCliente(); window.scrollTo(0, 0);
+  });
+}
+
+/* Llamadas del cliente con su acceso temporal; si venció, vuelve a pedir los datos */
+async function clienteRpc(fn, args){
+  const {data, error} = await sb.rpc(fn, {p_token: CL.token, ...args});
+  if (error && /sesión terminó/.test(error.message || '')){ renderAcceso('Su sesión terminó por seguridad. Vuelva a ingresar.'); return null; }
+  if (error) throw error;
+  if (data.casos) CL.casos = data.casos;
+  return data;
+}
+
+function renderCliente(){
+  if (CL.vista === 'reagendar') return renderClienteReagendar();
+  if (CL.vista === 'docs') return renderClienteDocs();
+  const ahora = new Date().toISOString();
+  app.innerHTML = `
+    <section class="card iv">
+      <div class="qlabel">Hola, ${esc(CL.nombre)} 👋</div>
+      <p class="qhelp">¿Qué desea hacer?</p>
+      <div class="options inicio-ops">
+        <button type="button" class="opt big" id="c_reag"><span class="ico">📅</span>
+          <span><b>Cambiar la fecha de una cita</b><small>Elija otro día y hora disponibles.</small></span></button>
+        <button type="button" class="opt big" id="c_docs"><span class="ico">📷</span>
+          <span><b>Enviar mis documentos</b><small>Tome una foto o suba un PDF de cada documento.</small></span></button>
+      </div>
+      <h2 style="margin-top:1.5rem">Sus casos</h2>
+      ${CL.casos.map(c => `<div class="mi-caso"><div class="mc-h"><b>${esc(c.code)}</b> · ${esc(c.catName)}</div>
+        <ul class="mc-citas">${c.citas.map(x => `<li class="${x.estado}${x.estado === 'programada' && x.inicio < ahora ? ' pasada' : ''}"><span>${x.n}.ª cita</span>
+          <b>${esc(cap(citaTxt(x.inicio)))}</b><small>${esc(x.estado === 'programada' && x.inicio < ahora ? 'Ya pasó' : EST_CITA[x.estado] || x.estado)}${x.motivo && x.n > 1 ? ' · ' + esc(x.motivo) : ''}</small></li>`).join('')}</ul>
+        <div class="small muted">📎 Documentos enviados: ${c.documentos.length}</div></div>`).join('')}
+      <div class="ivnav"><button class="btn ghost" id="c_out">Salir</button><span></span></div>
+    </section>`;
+  document.getElementById('c_reag').addEventListener('click', () => { CL.vista = 'reagendar'; CL.sel = null; CL.slots = null; CL.cita = null; CL.msg = ''; renderCliente(); window.scrollTo(0, 0); });
+  document.getElementById('c_docs').addEventListener('click', () => { CL.vista = 'docs'; CL.msg = ''; renderCliente(); window.scrollTo(0, 0); });
+  document.getElementById('c_out').addEventListener('click', () => { CL = null; renderInicio(); });
+}
+
+/* ---- Reagendar ---- */
+async function horariosLibres(){
+  const dias = diasHabiles();
+  const {data, error} = await sb.rpc('horarios_ocupados', {desde: dias[0], hasta: dias[dias.length - 1]});
+  if (error) throw error;
+  const ocupado = new Set(data.map(o => o.fecha + ' ' + o.hora));
+  const completo = new Set(data.filter(o => o.hora === '*').map(o => o.fecha));
+  return dias.filter(f => !completo.has(f)).map(f => {
+    const d = new Date(f + 'T12:00:00');
+    return {fecha: f, horas: HORARIO.HORAS.filter(h => !ocupado.has(f + ' ' + h)),
+      diaSemana: DIAS_ES[d.getDay()].slice(0, 3), dia: String(d.getDate()), mes: MESES_ES[d.getMonth()].slice(0, 3), etiqueta: etiquetaDia(f)};
+  }).filter(x => x.horas.length);
+}
+function citasCambiables(){
+  const ahora = new Date().toISOString();
+  return CL.casos.flatMap(c => c.citas.filter(x => x.estado === 'programada' && x.inicio > ahora &&
+    (x.tipo === 'seg' || ['nuevo', 'revision'].includes(c.status))).map(x => ({...x, caso: c})));
+}
+function renderClienteReagendar(){
+  const lista = citasCambiables();
+  const sel = CL.sel && lista.find(x => x.id === CL.sel);
+  if (sel && !CL.slots && !CL.cargando){
+    CL.cargando = true;
+    horariosLibres().then(s => { CL.slots = s; CL.selDay = s[0] && s[0].fecha; })
+      .catch(() => { CL.msg = 'No pudimos cargar los horarios. Intente de nuevo.'; })
+      .finally(() => { CL.cargando = false; if (CL && CL.vista === 'reagendar') renderCliente(); });
+  }
+  const day = CL.slots && CL.slots.find(d => d.fecha === CL.selDay);
+  app.innerHTML = `
+    <section class="card iv">
+      <div class="qlabel">Cambiar la fecha de una cita</div>
+      ${!lista.length ? `<div class="note">No tiene citas próximas que se puedan cambiar en línea.${CONSULTORIO.telefono ? ` Si necesita ayuda, llame al <b>${esc(CONSULTORIO.telefono)}</b>.` : ''}</div>` : `
+      <h3 class="sub-h">1. ¿Qué cita quiere cambiar?</h3>
+      <div class="options">${lista.map(x => `<button type="button" class="opt ${CL.sel === x.id ? 'sel' : ''}" data-cita="${esc(x.id)}"><span class="dot"></span>
+        <span><b>${x.n}.ª cita · ${esc(cap(citaTxt(x.inicio)))}</b><small>${esc(x.caso.code)} · ${esc(x.caso.catName)}${x.n > 1 && x.motivo ? ' · ' + esc(x.motivo) : ''}</small></span></button>`).join('')}</div>
+      ${sel ? (!CL.slots ? '<div class="spinner"></div>' : !CL.slots.length ? '<div class="warn">No hay horarios libres en los próximos días.</div>' : `
+        <h3 class="sub-h">2. Elija el nuevo día</h3>
+        <span class="days-hint">Deslice hacia el lado para ver más días →</span>
+        <div class="days">${CL.slots.map(d => `<button type="button" class="day ${d.fecha === CL.selDay ? 'sel' : ''}" data-day="${d.fecha}"><small>${esc(d.diaSemana)}</small><b>${esc(d.dia)}</b><small>${esc(d.mes)}</small></button>`).join('')}</div>
+        ${day ? `<h3 class="sub-h">3. Elija la hora · ${esc(cap(day.etiqueta))}</h3>
+        <div class="hours">${day.horas.map(h => `<button type="button" class="hour ${CL.cita && CL.cita.fecha === day.fecha && CL.cita.hora === h ? 'sel' : ''}" data-hour="${h}">${h}</button>`).join('')}</div>` : ''}`) : ''}`}
+      ${CL.msg ? `<div class="${CL.ok ? 'note' : 'alert'}" style="margin-top:1rem">${CL.msg}</div>` : ''}
+      <div class="ivnav">
+        <button class="btn ghost" id="r_back">← Volver</button>
+        ${lista.length ? `<button class="btn" id="r_ok" ${sel && CL.cita ? '' : 'disabled'}>Confirmar cambio</button>` : '<span></span>'}
+      </div>
+    </section>`;
+  document.getElementById('r_back').addEventListener('click', () => { CL.vista = 'menu'; renderCliente(); });
+  app.querySelectorAll('[data-cita]').forEach(b => b.addEventListener('click', () => { CL.sel = b.dataset.cita; CL.cita = null; CL.msg = ''; renderCliente(); }));
+  app.querySelectorAll('[data-day]').forEach(b => b.addEventListener('click', () => {
+    CL.selDay = b.dataset.day; renderCliente(); app.querySelector('.hours')?.scrollIntoView({behavior: 'smooth', block: 'nearest'}); }));
+  app.querySelectorAll('[data-hour]').forEach(b => b.addEventListener('click', () => { CL.cita = {fecha: CL.selDay, hora: b.dataset.hour}; CL.msg = ''; renderCliente(); }));
+  const dias = app.querySelector('.days'), dsel = dias?.querySelector('.day.sel');
+  if (dias && dsel && dias.scrollWidth > dias.clientWidth) dias.scrollLeft = dsel.offsetLeft - (dias.clientWidth - dsel.offsetWidth) / 2;
+  document.getElementById('r_ok')?.addEventListener('click', async e => {
+    e.target.disabled = true;
+    try {
+      const r = await clienteRpc('cliente_reagendar', {p_tipo: sel.tipo, p_id: sel.id, p_fecha: CL.cita.fecha, p_hora: CL.cita.hora});
+      if (!r) return;
+      if (!r.ok){ CL.msg = 'Ese horario acaba de ser ocupado. Elija otro, por favor.'; CL.ok = false; CL.slots = null; CL.cita = null; return renderCliente(); }
+      CL.msg = `✅ Listo. Su ${sel.n}.ª cita ahora es el <b>${esc(etiquetaDia(CL.cita.fecha))} a las ${esc(CL.cita.hora)}</b>. El cambio ya quedó registrado en el Consultorio.`;
+      CL.ok = true; CL.sel = null; CL.slots = null; CL.cita = null; renderCliente(); window.scrollTo(0, 0);
+    } catch (err) { CL.msg = esc(err.message || 'No se pudo cambiar la cita. Intente de nuevo.'); CL.ok = false; renderCliente(); }
+  });
+}
+
+/* ---- Enviar documentos ---- */
+async function prepararArchivo(f){
+  if (f.type === 'application/pdf') return {blob: f, tipo: f.type, ext: 'pdf'};
+  if (!/^image\//.test(f.type)) throw new Error('Solo se aceptan fotos (JPG, PNG) o archivos PDF.');
+  try {   // se reduce el tamaño de la foto para que suba rápido
+    const bmp = await createImageBitmap(f);
+    const k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+    const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+    cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+    const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.82));
+    if (blob) return {blob, tipo: 'image/jpeg', ext: 'jpg'};
+  } catch {}
+  return {blob: f, tipo: f.type, ext: (f.name.split('.').pop() || 'jpg').toLowerCase().slice(0, 5)};
+}
+async function subirDocumentos(caso, etiqueta, files){
+  for (const f of files){
+    CL.msg = `Enviando «${esc(f.name)}»…`; CL.ok = true; renderCliente();
+    try {
+      const {blob, tipo, ext} = await prepararArchivo(f);
+      if (blob.size > 10 * 1024 * 1024) throw new Error('El archivo pesa más de 10 MB. Tome la foto otra vez o envíe un PDF más liviano.');
+      const path = `${CL.token}/${caso.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const up = await sb.storage.from('documentos').upload(path, blob, {contentType: tipo, upsert: false});
+      if (up.error) throw new Error(/expired|sesión|row-level|policy/i.test(up.error.message || '') ? 'Su sesión terminó por seguridad. Vuelva a ingresar.' : 'No se pudo enviar el archivo. Intente de nuevo.');
+      const r = await clienteRpc('cliente_registrar_documento', {p_caso: caso.id, p_path: path, p_etiqueta: etiqueta, p_nombre: f.name, p_tipo: tipo, p_tamano: blob.size});
+      if (!r) return;
+    } catch (e) { CL.msg = esc(e.message || 'No se pudo enviar el archivo.'); CL.ok = false; return renderCliente(); }
+  }
+  CL.msg = `✅ ${files.length === 1 ? 'Documento enviado' : files.length + ' documentos enviados'}: <b>${esc(etiqueta)}</b>. Ya aparece en su caso.`;
+  CL.ok = true; renderCliente();
+}
+function renderClienteDocs(){
+  app.innerHTML = `
+    <section class="card iv">
+      <div class="qlabel">Enviar mis documentos</div>
+      <p class="qhelp">Toque <b>📷 Enviar</b> junto a cada documento y tome una foto clara (con buena luz, sin cortar los bordes) o elija un PDF.</p>
+      <div class="warn small" style="margin-bottom:1rem">Enviar las fotos ayuda a preparar su caso, pero <b>igual debe traer los documentos el día de su cita</b>, sobre todo los originales.</div>
+      ${CL.msg ? `<div class="${CL.ok ? 'note' : 'alert'}" style="margin-bottom:1rem">${CL.msg}</div>` : ''}
+      ${CL.casos.map((c, ci) => `<div class="mi-caso">
+        <div class="mc-h"><b>${esc(c.code)}</b> · ${esc(c.catName)}</div>
+        ${[...c.docs, {titulo: 'Otros', items: ['Otro documento']}].map(s => `<h3 class="sub-h">${esc(s.titulo)}</h3>
+          <ul class="doc-up">${s.items.map(it => { const n = c.documentos.filter(d => d.etiqueta === it).length;
+            return `<li class="${n ? 'ok' : ''}"><span>${n ? '✅' : '▫️'} ${esc(it)}${n ? `<small>${n} archivo${n > 1 ? 's' : ''} enviado${n > 1 ? 's' : ''}</small>` : ''}</span>
+              <label class="btn ghost sm">📷 ${n ? 'Enviar otro' : 'Enviar'}<input type="file" accept="image/*,application/pdf" multiple hidden data-caso="${ci}" data-et="${esc(it)}"></label></li>`; }).join('')}</ul>`).join('')}
+      </div>`).join('')}
+      <div class="ivnav"><button class="btn ghost" id="d_back">← Volver</button><span></span></div>
+    </section>`;
+  document.getElementById('d_back').addEventListener('click', () => { CL.vista = 'menu'; CL.msg = ''; renderCliente(); });
+  app.querySelectorAll('input[type=file][data-et]').forEach(inp => inp.addEventListener('change', () => {
+    const files = [...inp.files]; if (!files.length) return;
+    subirDocumentos(CL.casos[Number(inp.dataset.caso)], inp.dataset.et, files);
+  }));
+}
+
 /* Inicio */
 async function iniciar(){
   if (!sb){ app.innerHTML = SIN_CONFIG; return; }
-  if (!STAFF) return renderInterview();
+  if (!STAFF) return renderInicio();
   document.title = 'Nueva cita (modo estudiante) · Consultorio Jurídico Gratuito UEES';
   const {data} = await sb.auth.getSession();
   const {data: esPersonal} = data.session ? await sb.rpc('es_personal') : {data: false};

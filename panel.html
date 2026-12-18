@@ -118,24 +118,31 @@ async function afterLogin(){
 async function logout(){ await sb.auth.signOut(); P.user = null; P.cases = []; P.loaded = false; P.knownIds = null; closeModal(); renderLogin(); }
 
 async function reload(silent){
-  const [casos, bloq, citas] = await Promise.all([
+  const [casos, bloq, citas, docs] = await Promise.all([
     sb.from('casos').select('*').order('cita_inicio'),
     sb.from('bloqueos').select('*').order('fecha'),
     sb.from('citas').select('*').order('inicio'),
+    sb.from('documentos').select('*').order('created_at'),
   ]);
   if (casos.error || bloq.error || citas.error) return handleError(casos.error || bloq.error || citas.error);
-  const firma = JSON.stringify([casos.data, bloq.data, citas.data]);
+  const firma = JSON.stringify([casos.data, bloq.data, citas.data, docs.data]);
   if (silent && firma === P.firma) return;  // nada cambió: no se redibuja (no interrumpe al usuario)
   P.firma = firma;
   P.cases = casos.data.map(toCase);
   P.bloqueos = bloq.data;
   P.citas = citas.data.map(toSeg);
+  P.docs = docs.error ? [] : docs.data;   // fotos o PDF que envió el cliente
   // Aviso cuando llegan casos nuevos mientras el portal está abierto
   if (P.knownIds){
     const llegaron = P.cases.filter(c => !P.knownIds.has(c.id));
     if (llegaron.length) toast(llegaron.length === 1 ? `🔔 Nuevo caso: ${llegaron[0].code} · ${llegaron[0].contact.nombres}` : `🔔 Llegaron ${llegaron.length} casos nuevos`);
   }
   P.knownIds = new Set(P.cases.map(c => c.id));
+  if (P.knownDocs){
+    const nd = P.docs.filter(d => !P.knownDocs.has(d.id));
+    if (nd.length){ const cs = P.cases.find(x => x.id === nd[0].caso_id); toast(`📎 ${cs ? cs.contact.nombres + ' envió' : 'Llegaron'} ${nd.length === 1 ? 'un documento' : nd.length + ' documentos'}`); }
+  }
+  P.knownDocs = new Set(P.docs.map(d => d.id));
   P.loaded = true;
   renderTabs();
   if (!silent || modal.classList.contains('hidden')) render();
@@ -244,7 +251,7 @@ function caseRow(c, ev){
     <span class="code">${esc(c.code)}</span>
     <span class="name"><b>${esc(c.contact.nombres)}</b><small>CI ${esc(c.contact.cedula)} · ${esc(c.contact.telefono)}</small></span>
     <span class="sub">${esc(c.catName)}<small>${c.sub ? esc(c.sub) + ' · ' : ''}${c.assigned ? 'Asignado a ' + esc(c.assigned) : 'Sin asignar'} · Docs ${got}/${keys.length}</small></span>
-    <span class="badges">${ev && ev.n > 1 ? `<span class="badge b-seg">${ev.n}.ª cita</span>` : !ev && nCitas > 1 ? `<span class="badge b-seg">${nCitas} citas</span>` : ''}${isNew(c) ? '<span class="badge b-new">Nuevo</span>' : ''}${c.priority === 'alta' ? '<span class="badge b-urgent">Prioritario</span>' : ''}${c.elegibilidad ? '<span class="badge b-elig">Verificar elegibilidad</span>' : ''}<span class="badge st-${c.status}">${statusLabel(c.status)}</span></span>
+    <span class="badges">${(P.docs || []).some(d => d.caso_id === c.id) ? `<span class="badge b-seg" title="Documentos enviados por el cliente">📎 ${(P.docs || []).filter(d => d.caso_id === c.id).length}</span>` : ''}${ev && ev.n > 1 ? `<span class="badge b-seg">${ev.n}.ª cita</span>` : !ev && nCitas > 1 ? `<span class="badge b-seg">${nCitas} citas</span>` : ''}${isNew(c) ? '<span class="badge b-new">Nuevo</span>' : ''}${c.priority === 'alta' ? '<span class="badge b-urgent">Prioritario</span>' : ''}${c.elegibilidad ? '<span class="badge b-elig">Verificar elegibilidad</span>' : ''}<span class="badge st-${c.status}">${statusLabel(c.status)}</span></span>
     <span class="date"><b style="${!ev && c.cita.cancelada ? 'text-decoration:line-through' : ''}">${esc(cap((ev ? ev.texto : c.cita.texto).replace(' a las ', ' · ')))}</b>Registrado ${fmtDate(c.createdAt)}</span>
   </button>`;
 }
@@ -355,6 +362,7 @@ function openCase(id){
   const color = (GROUPS[c.groupKey] || {}).color || '#831335';
   const keys = docKeys(c); const got = keys.filter(k => c.docsChecked[k]).length;
   const segs = segDe(c);
+  const docsCli = (P.docs || []).filter(d => d.caso_id === c.id);
   const otros = P.cases.filter(x => x.id !== c.id && x.contact.cedula === c.contact.cedula).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   modal.innerHTML = `
   <div class="sheet">
@@ -402,9 +410,14 @@ function openCase(id){
           <dl class="kv">${c.respuestas.map(x => `<dt>${esc(x.p)}</dt><dd>${esc(x.r)}</dd>`).join('')}</dl></section>
         <section><h3>Relato del cliente</h3>
           ${c.relato ? `<div class="relato">${esc(c.relato)}</div>` : '<p class="muted small">El cliente no escribió un relato.</p>'}</section>
+        ${docsCli.length ? `<section><h3>📎 Documentos enviados por el cliente (${docsCli.length})</h3>
+          <p class="small muted">Fotos o PDF que el cliente subió desde el link del cliente. Ábralos para revisarlos y, si están bien, marque el requisito como recibido abajo.</p>
+          <ul class="docs-cli">${docsCli.map(d => `<li><span>${d.tipo === 'application/pdf' ? '📄' : '🖼️'} <b>${esc(d.etiqueta || 'Otro documento')}</b><small>${esc(d.nombre)} · ${fmtDateTime(d.created_at)}</small></span>
+            <button class="btn ghost sm" data-ver="${esc(d.id)}">Ver</button></li>`).join('')}</ul></section>` : ''}
         <section><h3>Requisitos (${got}/${keys.length} recibidos)</h3>
           ${c.docs.map((s, si) => `<h4>${esc(s.titulo)}</h4><ul class="docchk">${s.items.map(t => { const k = si + '|' + t;
-            return `<li><label><input type="checkbox" data-doc="${esc(k)}" ${c.docsChecked[k] ? 'checked' : ''}><span class="${c.docsChecked[k] ? 'done' : ''}">${esc(t)}</span></label></li>`; }).join('')}</ul>`).join('')}
+            const env = docsCli.filter(d => d.etiqueta === t).length;
+            return `<li><label><input type="checkbox" data-doc="${esc(k)}" ${c.docsChecked[k] ? 'checked' : ''}><span class="${c.docsChecked[k] ? 'done' : ''}">${esc(t)}</span>${env ? `<span class="tag-env">📎 enviado por el cliente</span>` : ''}</label></li>`; }).join('')}</ul>`).join('')}
         </section>
       </div>
       <div>
@@ -449,6 +462,12 @@ function openCase(id){
   document.getElementById('m_reag')?.addEventListener('click', () => openHorario(id, 'reagendar'));
   document.getElementById('m_seg')?.addEventListener('click', () => openHorario(id, 'seguimiento'));
   modal.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => openCase(b.dataset.open)));
+  modal.querySelectorAll('[data-ver]').forEach(b => b.addEventListener('click', async () => {
+    const d = docsCli.find(x => x.id === b.dataset.ver), w = window.open('', '_blank');
+    const {data, error} = await sb.storage.from('documentos').createSignedUrl(d.path, 600);   // enlace privado que vence en 10 minutos
+    if (error || !data) { if (w) w.close(); return toast('No se pudo abrir el documento'); }
+    if (w) w.location = data.signedUrl; else location.href = data.signedUrl;
+  }));
   modal.querySelectorAll('[data-seg]').forEach(sel => sel.addEventListener('change', async () => {
     const s = P.citas.find(x => x.id === sel.dataset.seg), n = segs.indexOf(s) + 2, v = sel.value;
     const {error} = await sb.from('citas').update({estado: v}).eq('id', s.id);
