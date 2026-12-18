@@ -424,7 +424,7 @@ async function submitCase(){
       IV.sendErr = STAFF ? `Esta persona (cédula ${payload.contact.cedula}) ya tiene una cita pendiente. ` +
         'Búsquela en el portal por su cédula y use «Reagendar cita» si necesita cambiarla.' :
         `Ya existe una cita pendiente registrada con la cédula ${payload.contact.cedula}. ` +
-        'Solo se permite una cita por persona. Para cambiarla, vuelva al inicio y elija «Ya tengo un caso registrado», o comuníquese con el Consultorio' +
+        'Solo se permite una cita por persona. Para cambiarla, vuelva al inicio y elija «Ya estoy registrado», o comuníquese con el Consultorio' +
         (CONSULTORIO.telefono ? ` al ${CONSULTORIO.telefono}` : '') + '.';
       renderInterview(); window.scrollTo(0, 0);
       return;
@@ -548,7 +548,7 @@ function renderConfirmation(){
       <h2 style="margin-top:1.5rem">Documentos que debe traer a su cita</h2>
       <p class="small muted">Según los requisitos del Consultorio y sus respuestas. Traiga todo en un <b>sobre manila</b>.</p>
       ${c.docs.map(s => `<div class="docsec"><h3>${esc(s.titulo)}</h3><ul class="doclist">${s.items.map(docItem).join('')}</ul></div>`).join('')}
-      <div class="note noprint" style="margin-top:1.25rem">🔁 Si después necesita <b>cambiar la fecha</b> de su cita o <b>enviar fotos de sus documentos</b>, entre a este mismo link y elija «Ya tengo un caso registrado» (con su cédula y este celular).</div>
+      <div class="note noprint" style="margin-top:1.25rem">🔁 Si después necesita <b>cambiar la fecha</b> de su cita o <b>enviar fotos de sus documentos</b>, entre a este mismo link y elija «Ya estoy registrado» (con su cédula y este celular).</div>
       <div class="note noprint" style="margin-top:.75rem">Guarde esta página: pulse <b>Imprimir o guardar PDF</b> o tómele una captura de pantalla.</div>
       <div class="ivnav noprint">
         <button class="btn ghost" onclick="window.print()">🖨 Imprimir o guardar PDF</button>
@@ -603,9 +603,9 @@ function renderInicio(){
       <p class="qhelp">Elija una opción para continuar:</p>
       <div class="options inicio-ops">
         <button type="button" class="opt big" id="op_nuevo"><span class="ico">🆕</span>
-          <span><b>Es mi primera vez</b><small>Quiero contar mi caso y agendar mi primera cita.</small></span></button>
+          <span><b>Soy usuario nuevo</b><small>Es mi primera vez: quiero contar mi caso y agendar mi primera cita.</small></span></button>
         <button type="button" class="opt big" id="op_reg"><span class="ico">🔁</span>
-          <span><b>Ya tengo un caso registrado</b><small>Quiero cambiar la fecha de una cita o enviar mis documentos.</small></span></button>
+          <span><b>Ya estoy registrado</b><small>Ya agendé una cita antes. Quiero cambiar la fecha de una cita o enviar mis documentos.</small></span></button>
       </div>
     </section>`;
   document.getElementById('op_nuevo').addEventListener('click', () => { resetInterview(); renderInterview(); window.scrollTo(0, 0); });
